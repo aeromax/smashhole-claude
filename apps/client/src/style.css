@@ -16,3 +16,4 @@ h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: 0.04em; text-
 #help.faded { opacity: 0; }
 kbd { display: inline-block; min-width: 1.2em; padding: 0 5px; margin-right: 3px; border: 1px solid #fff9; border-radius: 4px; font: 600 12px system-ui; text-align: center; background: #0006; }
 #debug { position: absolute; top: 16px; right: 20px; margin: 0; padding: 8px 10px; background: #000a; font: 12px/1.5 ui-monospace, monospace; border-radius: 6px; }
+#damage { position: absolute; right: 28px; bottom: 130px; opacity: 0.9; }

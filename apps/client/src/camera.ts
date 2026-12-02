@@ -19,7 +19,7 @@ export class CarCamera {
     this.snapped = false;
   }
 
-  update(dt: number, car: THREE.Object3D, speed: number, lookBack: boolean) {
+  update(dt: number, car: THREE.Object3D, speed: number, lookBack: boolean, shake = 0) {
     const cam = this.camera;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
     if (this.mode === 'hood') {
@@ -42,6 +42,11 @@ export class CarCamera {
       cam.up.set(0, 1, 0);
       this.look.copy(car.position).setY(car.position.y + c.lookHeight);
       cam.lookAt(this.look);
+    }
+    if (shake > 0) {
+      cam.position.x += (Math.random() - 0.5) * shake;
+      cam.position.y += (Math.random() - 0.5) * shake;
+      cam.position.z += (Math.random() - 0.5) * shake;
     }
     const kph = Math.abs(speed) * 3.6;
     const fov = cfg.fov.min + (cfg.fov.max - cfg.fov.min) * Math.min(1, kph / cfg.fov.atKph);

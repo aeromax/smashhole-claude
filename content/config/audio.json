@@ -1,4 +1,22 @@
 {
   "master": 0.6,
-  "engine": { "volume": 0.35, "cylinders": 4, "idleLoad": 0.25, "cutoffBase": 280, "cutoffLoad": 2600, "smoothing": 0.06 }
+  "engine": {
+    "cylinders": 4,
+    "idleLoad": 0.25,
+    "cutoffBase": 280,
+    "cutoffLoad": 2600,
+    "smoothing": 0.06
+  },
+  "buses": {
+    "sfx": 0.9,
+    "engine": 0.35,
+    "announcer": 0.9,
+    "voice": 1
+  },
+  "impact": {
+    "minImpulse": 1500,
+    "fullImpulse": 30000,
+    "refDistance": 6,
+    "maxDistance": 200
+  }
 }

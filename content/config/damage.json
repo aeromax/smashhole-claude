@@ -1,0 +1,20 @@
+{
+  "minImpulse": 2500,
+  "damagePerImpulse": 0.0019,
+  "partMultiplier": { "body": 1, "hood": 1.1, "trunk": 1.1, "door": 1, "bumper": 1.3, "fender": 1.1, "spoiler": 1.5, "glass": 1, "wheel": 1.3, "light": 1.5, "engine": 0.6 },
+  "defaultHealth": { "body": 100, "hood": 60, "trunk": 60, "door": 60, "bumper": 60, "fender": 60, "spoiler": 60, "glass": 20, "wheel": 80, "light": 10, "engine": 100 },
+  "deform": { "baseRadius": 0.42, "depthPerMagnitude": 0.065, "noise": 0.4, "impulsePerMagnitude": 4000, "maxMagnitude": 12, "segmentSize": 0.11 },
+  "spreadRadiusFactor": 1.6,
+  "engine": { "powerLossBelow": 70, "smokeBelow": 50, "blackSmokeBelow": 25, "fireBelow": 20, "fuseSeconds": 3 },
+  "wreckBodyAverage": 0.15,
+  "wheelPullRad": 0.08,
+  "ejectImpulse": 26000,
+  "slowmo": { "impulse": 22000, "seconds": 0.5, "timeScale": 0.3 },
+  "scrape": { "minImpulse": 60, "minSpeed": 3 },
+  "respawnSeconds": 3,
+  "huskSeconds": 20,
+  "debrisSeconds": 8,
+  "ragdollSeconds": 10,
+  "maxDynamicBodies": 300,
+  "explosion": { "radius": 9, "impulse": 14000, "upwardBias": 0.6, "shakeSeconds": 0.4, "shakeAmount": 0.6 }
+}
