@@ -1,0 +1,42 @@
+{
+  "id": "placeholder-sedan",
+  "name": "Placeholder Sedan",
+  "blurb": "A box with ambition. Previous owner: a crash test.",
+  "rating": "mild",
+  "mass": 1300,
+  "centerOfMass": [0, -0.25, 0.05],
+  "drivetrain": "RWD",
+  "torqueCurve": [[900, 150], [2500, 210], [4500, 245], [6000, 220], [6800, 170]],
+  "idleRpm": 900,
+  "redlineRpm": 6800,
+  "gears": [3.3, 2.05, 1.45, 1.1, 0.88],
+  "reverseRatio": 3.2,
+  "finalDrive": 3.9,
+  "shiftUpRpm": 6300,
+  "shiftDownRpm": 2600,
+  "efficiency": 0.85,
+  "brakeForce": 52,
+  "maxSteerDeg": 34,
+  "topSpeedKph": 185,
+  "toughness": 1,
+  "horn": "default",
+  "paintColor": "#c8321e",
+  "body": { "size": [1.9, 0.75, 4.5], "cabin": [1.6, 0.55, 2.2], "cabinOffset": -0.2 },
+  "colliders": [{ "type": "box", "halfExtents": [0.95, 0.4, 2.25], "offset": [0, 0.15, 0] }],
+  "suspension": {
+    "restLength": 0.35,
+    "maxTravel": 0.3,
+    "stiffness": 26,
+    "compression": 2.6,
+    "relaxation": 3.4,
+    "maxForce": 40000,
+    "frictionSlip": 2.2,
+    "sideFrictionStiffness": 1
+  },
+  "wheels": [
+    { "part": "wheel_FL", "position": [-0.82, -0.05, 1.42], "radius": 0.34, "steer": true, "drive": false },
+    { "part": "wheel_FR", "position": [0.82, -0.05, 1.42], "radius": 0.34, "steer": true, "drive": false },
+    { "part": "wheel_RL", "position": [-0.82, -0.05, -1.38], "radius": 0.34, "steer": false, "drive": true },
+    { "part": "wheel_RR", "position": [0.82, -0.05, -1.38], "radius": 0.34, "steer": false, "drive": true }
+  ]
+}

@@ -1,6 +1,18 @@
 :root { color-scheme: dark; font-family: system-ui, sans-serif; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; }
 #scene { display: block; width: 100vw; height: 100vh; }
-#hud { position: fixed; top: 16px; left: 20px; color: #fff; text-shadow: 0 2px 6px #000a; pointer-events: none; }
-#hud h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; }
-#hud p { margin: 4px 0 0; font-size: 14px; opacity: 0.85; }
+#hud { position: fixed; inset: 0; color: #fff; text-shadow: 0 2px 6px #000a; pointer-events: none; }
+header { position: absolute; top: 16px; left: 20px; }
+h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; font-style: italic; }
+#status { margin: 4px 0 0; font-size: 13px; opacity: 0.8; }
+#speedo { position: absolute; right: 28px; bottom: 24px; text-align: right; font-variant-numeric: tabular-nums; }
+#speed { font-size: 64px; font-weight: 900; font-style: italic; line-height: 1; }
+#speedo small { font-size: 16px; margin-left: 4px; opacity: 0.8; }
+#gear { display: inline-block; margin-left: 14px; min-width: 1.4em; padding: 2px 6px; border: 2px solid #fff; border-radius: 6px; font-weight: 800; font-size: 22px; text-align: center; vertical-align: 10px; }
+#rpm { width: 220px; height: 8px; margin: 0 0 8px auto; background: #ffffff30; border-radius: 4px; overflow: hidden; }
+#rpm-fill { height: 100%; width: 0; background: linear-gradient(90deg, #7dd87d, #f5d33f 70%, #f04a2a); }
+#hint { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); margin: 0; font-size: 22px; font-weight: 800; }
+#help { position: absolute; left: 20px; bottom: 20px; margin: 0; padding: 0; list-style: none; font-size: 13px; opacity: 0.85; line-height: 1.8; transition: opacity 1s; }
+#help.faded { opacity: 0; }
+kbd { display: inline-block; min-width: 1.2em; padding: 0 5px; margin-right: 3px; border: 1px solid #fff9; border-radius: 4px; font: 600 12px system-ui; text-align: center; background: #0006; }
+#debug { position: absolute; top: 16px; right: 20px; margin: 0; padding: 8px 10px; background: #000a; font: 12px/1.5 ui-monospace, monospace; border-radius: 6px; }

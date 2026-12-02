@@ -4,13 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Smashhole</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💥</text></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="scene" aria-label="3D arena"></canvas>
     <div id="hud">
-      <h1 id="title"></h1>
-      <p id="status" role="status">Connecting…</p>
+      <header>
+        <h1 id="title"></h1>
+        <p id="status" role="status">Loading…</p>
+      </header>
+      <div id="speedo" aria-live="off">
+        <div id="rpm"><div id="rpm-fill"></div></div>
+        <span id="speed">0</span><small>km/h</small>
+        <span id="gear">1</span>
+      </div>
+      <p id="hint" role="status"></p>
+      <ul id="help">
+        <li><kbd>W</kbd><kbd>S</kbd> gas / brake-reverse</li>
+        <li><kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</li>
+        <li><kbd>R</kbd> hold to flip/reset · <kbd>C</kbd> camera · <kbd>Q</kbd> look back</li>
+        <li><kbd>H</kbd> horn · <kbd>F3</kbd> debug · gamepad works too</li>
+      </ul>
+      <pre id="debug" hidden></pre>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,51 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { MapDef, PhysicsConfig } from '@smashhole/shared';
+import { arenaBoxes, rampPoints, yawQuat } from './layout.ts';
+
+export type Rapier = typeof RAPIER;
+export { RAPIER };
+
+export async function initRapier(): Promise<Rapier> {
+  await RAPIER.init();
+  return RAPIER;
+}
+
+export const HAY_BALE = { radius: 0.75, halfLength: 0.7, mass: 250 };
+
+/** Builds the static arena plus loose hay bales. Returns the world and the bale bodies for rendering. */
+export function createWorld(R: Rapier, map: MapDef, cfg: PhysicsConfig) {
+  const world = new R.World({ x: 0, y: cfg.gravity, z: 0 });
+  world.timestep = 1 / cfg.fixedHz;
+
+  const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
+  world.createCollider(R.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setFriction(1), ground);
+
+  for (const b of arenaBoxes(map)) {
+    world.createCollider(
+      R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4),
+      ground,
+    );
+  }
+  for (const r of map.ramps) {
+    const hull = R.ColliderDesc.convexHull(new Float32Array(rampPoints(r)));
+    if (!hull) throw new Error('ramp hull failed');
+    world.createCollider(hull.setTranslation(...r.position).setRotation(yawQuat(r.yaw)).setFriction(0.9), ground);
+  }
+
+  const bales = map.hayBales.map(([x, , z], i) => {
+    const body = world.createRigidBody(
+      R.RigidBodyDesc.dynamic().setTranslation(x, HAY_BALE.radius, z).setRotation(yawQuat(i * 1.3)),
+    );
+    // Round bale lying on its side: cylinder axis along local X.
+    world.createCollider(
+      R.ColliderDesc.cylinder(HAY_BALE.halfLength, HAY_BALE.radius)
+        .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
+        .setMass(HAY_BALE.mass)
+        .setFriction(0.8),
+      body,
+    );
+    return body;
+  });
+
+  return { world, bales };
+}
