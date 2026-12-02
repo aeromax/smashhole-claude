@@ -221,6 +221,9 @@ describe('garage and Car Prep publishing', () => {
       const bad = await post(await io.writeBinary(doc), 'pit-boss');
       expect(bad.status).toBe(400);
       expect(((await bad.json()) as { error: string }).error).toContain('nope');
+      // Five wrong passwords lock this IP out, even for the right one.
+      for (let i = 0; i < 5; i++) expect((await post(undefined, 'guess')).status).toBe(401);
+      expect((await post(undefined, 'pit-boss')).status).toBe(429);
     } finally {
       delete process.env.ADMIN_PASSWORD;
       delete process.env.CARS_DIR;
