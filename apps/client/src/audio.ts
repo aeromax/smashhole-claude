@@ -19,6 +19,10 @@ export class GameAudio {
   private scrapeGain!: GainNode;
 
   get state() { return this.ctx?.state ?? 'not started'; }
+  /** For voice: the shared context and the Voice bus (undefined until start()). */
+  get context() { return this.ctx; }
+  get voiceBus() { return this.ctx ? this.bus.voice : undefined; }
+  get noiseBuffer() { return this.noise; }
 
   /** Browsers only allow audio after a user gesture; call from the first key/click. */
   start() {

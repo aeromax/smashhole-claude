@@ -42,6 +42,12 @@
     ],
     "spectateNext": [
       "ArrowRight"
+    ],
+    "pushToTalk": [
+      "KeyV"
+    ],
+    "radio": [
+      "KeyT"
     ]
   },
   "gamepad": {
@@ -52,6 +58,9 @@
     "reset": 3,
     "camera": 11,
     "lookBack": 5,
-    "horn": 10
+    "horn": 10,
+    "pushToTalk": 4,
+    "radio": 8,
+    "scoreboard": 9
   }
 }
