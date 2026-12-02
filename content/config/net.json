@@ -1,0 +1,8 @@
+{
+  "snapshotHz": 30,
+  "interpDelayMs": 100,
+  "maxExtrapolateMs": 250,
+  "rateLimitFactor": 2,
+  "remoteHitBoost": 0.35,
+  "simulatedLatencyMs": 0
+}

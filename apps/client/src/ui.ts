@@ -1,0 +1,121 @@
+import { modesConfig, names } from '@smashhole/shared';
+
+// Plain-DOM screens. Every player-supplied string goes through esc().
+
+export interface PlayerView { nickname: string; color: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number }
+export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string }
+
+export const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
+const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const modeName = (m: string) => (m === 'derby' ? modesConfig.derby.name : modesConfig['free-roam'].name);
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const sorted = (st: MatchView) => [...st.players.entries()].sort((a, b) => b[1].score - a[1].score || a[1].slot - b[1].slot);
+
+export function showJoin(o: { code?: string; passwordRequired: boolean; error?: string }) {
+  const form = $<HTMLFormElement>('#join');
+  form.hidden = false;
+  $('#join-title').textContent = o.code ? `Join room ${o.code}` : names.name;
+  $('#join-sub').textContent = o.code ? `Welcome to the ${names.mainEvent}.` : `Start a room, send the link, wreck your friends. The ${names.mainEvent} awaits.`;
+  $('#join-go').textContent = o.code ? 'Join' : 'Create room';
+  $('#password-row').hidden = !o.passwordRequired;
+  $('#join-error').textContent = o.error ?? '';
+  const nick = $<HTMLInputElement>('#nickname');
+  nick.value = localStorage.getItem('nickname') ?? '';
+  $<HTMLInputElement>('#password').value = localStorage.getItem('password') ?? '';
+  (nick.value ? $<HTMLButtonElement>('#join-go') : nick).focus();
+  return new Promise<{ nickname: string; password: string }>((resolve) => {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const nickname = nick.value.trim().slice(0, 20);
+      const password = $<HTMLInputElement>('#password').value;
+      localStorage.setItem('nickname', nickname);
+      localStorage.setItem('password', password);
+      form.hidden = true;
+      resolve({ nickname, password });
+    };
+  });
+}
+
+export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: 'free-roam' | 'derby'): void }
+
+export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers) {
+  const el = $('#lobby');
+  el.hidden = st.phase !== 'lobby';
+  if (el.hidden) return;
+  const mine = st.players.get(me);
+  const host = st.hostId === me;
+  const link = `${location.origin}/r/${code}`;
+  el.innerHTML = `
+    <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
+    <h3>Drivers (${st.players.size}/8)</h3>
+    <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
+      ${id === st.hostId ? '<span class="tag">host</span>' : ''}${p.ready ? '<span class="tag ok">ready</span>' : ''}</li>`).join('')}</ul>
+    <h3>Paint</h3>
+    <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>
+    <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
+    ${host ? `<h3>Host</h3><div class="row"><select data-act="mode" aria-label="Game mode"><option value="derby">${esc(modesConfig.derby.name)}</option></select>
+      <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}`;
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.dataset.color) h.color(t.dataset.color);
+    else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
+    else if (t.dataset.act === 'start') h.start(($<HTMLSelectElement>('#lobby select').value as 'derby'));
+    else if (t.dataset.act === 'copy') {
+      void navigator.clipboard?.writeText(link);
+      t.textContent = 'Copied!';
+    }
+    t.blur(); // keep keyboard for driving
+  };
+}
+
+export function renderModeBar(st: MatchView) {
+  const el = $('#modebar');
+  el.hidden = st.phase === 'lobby';
+  if (el.hidden) return;
+  const alive = [...st.players.values()].filter((p) => p.alive && p.connected).length;
+  const playing = st.phase === 'playing';
+  el.innerHTML = `<span>${esc(modeName(st.mode === 'free-roam' && !playing ? 'derby' : st.mode))}</span>
+    <span>Round ${Math.max(1, st.round)}/${st.rounds}</span>
+    ${playing ? `<span class="timer ${st.arenaScale < 1 ? 'hot' : ''}">${clock(st.timeLeft)}</span><span>${alive} alive</span>` : ''}`;
+}
+
+export function killfeed(text: string) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  const ol = $('#killfeed');
+  ol.prepend(li);
+  while (ol.children.length > 5) ol.lastElementChild!.remove();
+  setTimeout(() => li.remove(), 6000);
+}
+
+let bannerTimer = 0;
+export function banner(text: string, ms = 2500) {
+  const el = $('#banner');
+  el.textContent = text;
+  el.hidden = !text;
+  clearTimeout(bannerTimer);
+  if (text && ms > 0) bannerTimer = window.setTimeout(() => { el.hidden = true; }, ms);
+}
+
+function table(st: MatchView, me: string) {
+  return `<table><thead><tr><th>Driver</th><th class="n">Score</th><th class="n">Wrecks</th><th class="n">Deaths</th></tr></thead><tbody>
+    ${sorted(st).map(([id, p]) => `<tr class="${id === me ? 'me' : ''}"><td><span class="dot" style="display:inline-block;background:${esc(p.color)}"></span> ${esc(p.nickname)}</td>
+      <td class="n">${p.score}</td><td class="n">${p.wrecks}</td><td class="n">${p.deaths}</td></tr>`).join('')}</tbody></table>`;
+}
+
+export function renderResults(st: MatchView, me: string) {
+  const el = $('#results');
+  el.hidden = st.phase !== 'results';
+  if (el.hidden) return;
+  const [winId, win] = sorted(st)[0] ?? [];
+  el.innerHTML = `<h2>${win ? `${esc(win.nickname)} wins the ${esc(names.mainEvent)}` : 'Results'}</h2>${table(st, me)}
+    <p style="opacity:.7;margin:12px 0 0">Back to the lobby in ${Math.ceil(st.timeLeft)}s${winId === me ? ' — try not to let it go to your head' : ''}.</p>`;
+}
+
+export function renderScoreboard(st: MatchView, me: string, open: boolean) {
+  const el = $('#scoreboard');
+  el.hidden = !open || st.phase === 'results';
+  if (!el.hidden) el.innerHTML = `<h2>Scores</h2>${table(st, me)}`;
+}

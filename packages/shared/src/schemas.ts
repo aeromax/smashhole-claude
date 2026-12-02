@@ -44,6 +44,7 @@ export const ControlsConfigSchema = z.object({
   keys: z.object({
     throttle: keyList, brake: keyList, left: keyList, right: keyList, handbrake: keyList,
     reset: keyList, camera: keyList, lookBack: keyList, horn: keyList, debug: keyList,
+    scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList,
   }),
   gamepad: z.object({
     deadzone: z.number().min(0).max(0.9),
@@ -102,7 +103,42 @@ export const GraphicsConfigSchema = z.object({
 export type GraphicsConfig = z.infer<typeof GraphicsConfigSchema>;
 export type QualityName = GraphicsConfig['default'];
 
+export const ModesConfigSchema = z.object({
+  'free-roam': z.object({ name: z.string(), respawnSeconds: positive }),
+  derby: z.object({
+    name: z.string(), roundSeconds: positive, shrinkAfterSeconds: positive, shrinkToScale: z.number().min(0).max(1),
+    creditWindowSeconds: positive, wreckPoints: z.number().int(), winPoints: z.number().int(), rounds: z.number().int().positive(),
+  }),
+  countdownSeconds: positive,
+  roundEndSeconds: positive,
+  resultsSeconds: positive,
+  fireDamagePerSecond: positive,
+});
+export const NetConfigSchema = z.object({
+  snapshotHz: positive, interpDelayMs: z.number().min(0), maxExtrapolateMs: z.number().min(0),
+  rateLimitFactor: positive, remoteHitBoost: z.number().min(0), simulatedLatencyMs: z.number().min(0),
+});
+export type ModesConfig = z.infer<typeof ModesConfigSchema>;
+export type NetConfig = z.infer<typeof NetConfigSchema>;
+
 export const RatingSchema = z.enum(['mild', 'crude', 'filthy']);
+export const LineSchema = z.object({ text: z.string().min(1), rating: RatingSchema });
+const lines = z.array(LineSchema).min(1);
+export const KillfeedPackSchema = z.object({ crash: lines, fire: lines, suicide: lines, engine: lines, fall: lines });
+export const TauntsPackSchema = z.object({ respawn: lines, spectate: lines });
+export type Line = z.infer<typeof LineSchema>;
+export type Rating = z.infer<typeof RatingSchema>;
+const RATING_ORDER: Rating[] = ['mild', 'crude', 'filthy'];
+/** Pick a random line at or below the filth level; never the same text twice in a row per list. */
+const lastPicked = new WeakMap<Line[], string>();
+export function pickLine(list: Line[], maxRating: Rating = 'filthy', vars: Record<string, string> = {}): string {
+  const allowed = list.filter((l) => RATING_ORDER.indexOf(l.rating) <= RATING_ORDER.indexOf(maxRating));
+  const pool = allowed.length > 1 ? allowed.filter((l) => l.text !== lastPicked.get(list)) : allowed;
+  const line = pool[Math.floor(Math.random() * pool.length)];
+  if (!line) return '';
+  lastPicked.set(list, line.text);
+  return line.text.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? k);
+}
 
 const suspension = z.object({
   restLength: positive,

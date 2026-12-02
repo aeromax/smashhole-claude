@@ -14,6 +14,9 @@
         <h1 id="title"></h1>
         <p id="status" role="status">Loading…</p>
       </header>
+      <div id="modebar" hidden></div>
+      <ol id="killfeed" aria-live="polite"></ol>
+      <p id="banner" role="status" hidden></p>
       <div id="speedo" aria-live="off">
         <div id="rpm"><div id="rpm-fill"></div></div>
         <span id="speed">0</span><small>km/h</small>
@@ -25,10 +28,21 @@
         <li><kbd>W</kbd><kbd>S</kbd> gas / brake-reverse</li>
         <li><kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake</li>
         <li><kbd>R</kbd> hold to flip/reset · <kbd>C</kbd> camera · <kbd>Q</kbd> look back</li>
-        <li><kbd>H</kbd> horn · <kbd>F3</kbd> debug · gamepad works too</li>
+        <li><kbd>H</kbd> horn · <kbd>Tab</kbd> scores · <kbd>F3</kbd> debug</li>
       </ul>
       <pre id="debug" hidden></pre>
     </div>
+    <aside id="lobby" hidden></aside>
+    <div id="scoreboard" hidden></div>
+    <div id="results" hidden></div>
+    <form id="join" hidden>
+      <h2 id="join-title"></h2>
+      <p id="join-sub"></p>
+      <label>Nickname <input id="nickname" name="nickname" maxlength="20" autocomplete="nickname" required /></label>
+      <label id="password-row">Server password <input id="password" name="password" type="password" autocomplete="current-password" /></label>
+      <p id="join-error" role="alert"></p>
+      <button type="submit" id="join-go"></button>
+    </form>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

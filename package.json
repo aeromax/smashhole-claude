@@ -11,10 +11,12 @@
     "build": "pnpm -r build",
     "start": "node apps/server/src/index.ts",
     "lint": "eslint . && pnpm -r typecheck",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",

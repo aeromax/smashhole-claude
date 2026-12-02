@@ -3,19 +3,21 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { serverConfig } from '@smashhole/shared';
+import { netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 export function createServer() {
+  const transport = new WebSocketTransport();
+  const latency = Number(process.env.SIMULATE_LATENCY_MS ?? netConfig.simulatedLatencyMs);
+  if (latency > 0) { transport.simulateLatency(latency); console.log(`Simulating ${latency} ms latency`); }
   const server = new Server({
-    transport: new WebSocketTransport(),
+    transport,
     greet: false,
     express: (app) => {
-      app.get('/healthz', (_req, res) => {
-        res.json({ ok: true });
-      });
+      app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
+      app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD) }); });
       // Production: serve the built client from the same origin. In dev, Vite serves it.
       if (existsSync(clientDist)) {
         app.use(express.static(clientDist));
