@@ -10,6 +10,7 @@ import type { GameAudio } from './audio.ts';
 import type { Debris } from './debris.ts';
 import { spawnRagdoll, type Ragdoll } from './ragdoll.ts';
 import type { Pose } from './net/interp.ts';
+import type { CarAsset } from './carAsset.ts';
 
 export interface GameCtx { R: Rapier; world: RAPIER.World; scene: THREE.Scene; effects: Effects; audio: GameAudio; debris: Debris }
 
@@ -25,6 +26,8 @@ export class Car {
   readonly def: CarDef;
   readonly life: number;
   readonly remote: boolean;
+  /** Length relative to a 4.6 m car, for the camera. */
+  readonly size: number;
   /** Remote cars: latest interpolated pose, drives wheels and the kinematic body. */
   remotePose?: Pose;
   wreckCause: 'crash' | 'fire' | 'engine' | 'fall' | 'bomb' | null = null;
@@ -44,7 +47,7 @@ export class Car {
   private time = 0;
   private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; light: THREE.PointLight };
 
-  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string } = {}) {
+  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset } = {}) {
     this.ctx = ctx;
     this.def = def;
     this.id = opts.id ?? 'local';
@@ -58,7 +61,7 @@ export class Car {
       body.collider(i).setActiveEvents(ctx.R.ActiveEvents.CONTACT_FORCE_EVENTS);
       body.collider(i).setContactForceEventThreshold(D.scrape.minImpulse * physicsConfig.fixedHz);
     }
-    this.view = buildCarView(def, opts.color);
+    this.view = buildCarView(def, opts.color, opts.asset);
     ctx.scene.add(this.view.root);
 
     for (const p of def.parts) {
@@ -67,6 +70,9 @@ export class Car {
       const pv = this.view.parts.get(p.id);
       if (pv) this.bounds.set(p.id, new THREE.Box3().setFromArray(pv.rest));
     }
+    const all = new THREE.Box3();
+    for (const b of this.bounds.values()) all.union(b);
+    this.size = Math.max(0.8, all.getSize(tmp).z / 4.6);
     def.wheels.forEach((w) => this.states.set(w.part, { id: w.part, type: 'wheel', health: D.defaultHealth.wheel, maxHealth: D.defaultHealth.wheel, gone: false }));
 
     const engine = def.parts.find((p) => p.type === 'engine');
@@ -175,7 +181,7 @@ export class Car {
     if (!this.remote && bodyWrecked([...this.states.values()], D.wreckBodyAverage)) this.wreck(ev.magnitude === 0 ? 'fire' : 'crash');
   }
 
-  localToWorld(p: Vec3) { return v3(p).applyQuaternion(this.curr.q).add(this.curr.p); }
+  localToWorld(p: Vec3 | number[]) { return v3(p as Vec3).applyQuaternion(this.curr.q).add(this.curr.p); }
 
   private onDamageEvent(e: DamageEvent) {
     const fx = this.ctx.effects;
@@ -183,12 +189,11 @@ export class Car {
     if (e.kind === 'wheelLost') { this.loseWheel(e.part); return; }
     const pv = this.view.parts.get(e.part);
     if (!pv) return;
-    const at = this.localToWorld(pv.def.box!.center);
+    const at = this.localToWorld(pv.center.toArray());
     if (e.kind === 'crack') crackGlass(pv);
     else if (e.kind === 'shatter') { pv.pivot.visible = false; fx.glass(at); this.ctx.audio.glass(at); }
     else if (e.kind === 'lightBroken') {
-      const m = pv.mesh.material as THREE.MeshStandardMaterial;
-      m.emissiveIntensity = 0; m.color.set(0x222222);
+      for (const m of [pv.mesh.material].flat() as THREE.MeshStandardMaterial[]) { m.emissiveIntensity = 0; m.color.set(0x222222); }
       fx.glass(at, 12);
     } else if (e.kind === 'detach') this.detach(pv);
   }
@@ -196,12 +201,12 @@ export class Car {
   /** Detached parts become local debris carrying their dents. */
   private detach(pv: PartView) {
     const { R, world, debris } = this.ctx;
-    const center = v3(pv.def.box!.center);
+    const center = pv.center.clone();
     const geo = pv.mesh.geometry.clone().translate(-center.x, -center.y, -center.z);
     const mesh = new THREE.Mesh(geo, pv.mesh.material);
     mesh.castShadow = true;
     pv.pivot.visible = false;
-    const at = this.localToWorld(pv.def.box!.center);
+    const at = this.localToWorld(center.toArray());
     const lv = this.vehicle.body.linvel();
     const kick = center.clone().normalize().applyQuaternion(this.curr.q).multiplyScalar(3);
     const body = world.createRigidBody(
@@ -209,7 +214,7 @@ export class Car {
         .setLinvel(lv.x + kick.x, lv.y + 2.5, lv.z + kick.z)
         .setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 }),
     );
-    const [sx, sy, sz] = pv.def.box!.size;
+    const { x: sx, y: sy, z: sz } = pv.size;
     world.createCollider(R.ColliderDesc.cuboid(sx / 2, Math.max(sy / 2, 0.03), sz / 2).setDensity(120).setFriction(0.6), body);
     debris.add(body, mesh);
     this.ctx.effects.sparks(at, new THREE.Vector3(0, 1, 0), 25);
@@ -312,7 +317,7 @@ export class Car {
       const hurt = 1 - st.health / st.maxHealth;
       if (hurt < 0.3) continue;
       const wob = (0.25 + Math.sin(this.time * 9 + pv.def.id.length) * 0.25 + Math.abs(v.speed) * 0.01) * hurt;
-      if (pv.def.type === 'door') pv.pivot.rotation.y = (pv.def.box!.center[0] > 0 ? -1 : 1) * wob * 0.9;
+      if (pv.def.type === 'door') pv.pivot.rotation.y = (pv.center.x > 0 ? -1 : 1) * wob * 0.9;
       else pv.pivot.rotation.x = (pv.def.hinge === 'rear' ? -1 : 1) * wob * 0.6;
     }
 

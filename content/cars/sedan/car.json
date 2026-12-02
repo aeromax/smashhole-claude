@@ -1,0 +1,496 @@
+{
+  "id": "sedan",
+  "name": "Family Sedan",
+  "blurb": "Two kids, one dog, zero dignity left.",
+  "rating": "mild",
+  "mass": 1350,
+  "centerOfMass": [
+    0,
+    -0.3,
+    0
+  ],
+  "drivetrain": "RWD",
+  "torqueCurve": [
+    [
+      900,
+      150
+    ],
+    [
+      2500,
+      210
+    ],
+    [
+      4500,
+      245
+    ],
+    [
+      6000,
+      220
+    ],
+    [
+      6800,
+      170
+    ]
+  ],
+  "idleRpm": 900,
+  "redlineRpm": 6800,
+  "gears": [
+    3.3,
+    2.05,
+    1.45,
+    1.1,
+    0.88
+  ],
+  "reverseRatio": 3.2,
+  "finalDrive": 3.9,
+  "shiftUpRpm": 6300,
+  "shiftDownRpm": 2600,
+  "efficiency": 0.85,
+  "brakeForce": 52,
+  "maxSteerDeg": 34,
+  "topSpeedKph": 185,
+  "toughness": 1,
+  "horn": "default",
+  "paintColor": "#2e5299",
+  "model": "car.glb",
+  "paintMaterial": "Body_Paint",
+  "parts": [
+    {
+      "id": "body_front",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_front"
+    },
+    {
+      "id": "body_left",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_left"
+    },
+    {
+      "id": "body_rear",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_rear"
+    },
+    {
+      "id": "body_right",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_right"
+    },
+    {
+      "id": "bumper_F",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "node": "bumper_F"
+    },
+    {
+      "id": "bumper_R",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "node": "bumper_R"
+    },
+    {
+      "id": "door_FL",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_FL"
+    },
+    {
+      "id": "door_FR",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_FR"
+    },
+    {
+      "id": "door_RL",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_RL"
+    },
+    {
+      "id": "door_RR",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_RR"
+    },
+    {
+      "id": "glass_front",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_front"
+    },
+    {
+      "id": "glass_left",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_left"
+    },
+    {
+      "id": "glass_rear",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_rear"
+    },
+    {
+      "id": "glass_right",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_right"
+    },
+    {
+      "id": "hood",
+      "type": "hood",
+      "maxCrush": 0.3,
+      "hinge": "rear",
+      "node": "hood"
+    },
+    {
+      "id": "light_FL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_FL"
+    },
+    {
+      "id": "light_FR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_FR"
+    },
+    {
+      "id": "light_RL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_RL"
+    },
+    {
+      "id": "light_RR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_RR"
+    },
+    {
+      "id": "roof",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "roof"
+    },
+    {
+      "id": "trunk",
+      "type": "trunk",
+      "maxCrush": 0.3,
+      "hinge": "front",
+      "node": "trunk"
+    },
+    {
+      "id": "engine",
+      "type": "engine",
+      "maxCrush": 0,
+      "zone": {
+        "center": [
+          0,
+          0,
+          1.5
+        ],
+        "radius": 0.6
+      }
+    }
+  ],
+  "colliders": [
+    {
+      "type": "hull",
+      "points": [
+        -0.818,
+        -0.456,
+        -2.35,
+        -0.822,
+        -0.45,
+        -1.162,
+        -0.818,
+        -0.248,
+        -2.35,
+        -0.853,
+        -0.229,
+        -1.99,
+        -0.824,
+        0.168,
+        -1.09,
+        -0.768,
+        0.093,
+        -2.179,
+        -0.782,
+        0.246,
+        -1.09,
+        0,
+        -0.523,
+        -1.99,
+        0,
+        -0.523,
+        -1.162,
+        0.824,
+        0.168,
+        -1.09,
+        0,
+        0.3,
+        -1.09,
+        0.818,
+        -0.456,
+        -2.35,
+        0.822,
+        -0.45,
+        -1.162,
+        0.853,
+        -0.229,
+        -1.99,
+        0.768,
+        0.093,
+        -2.179,
+        0.782,
+        0.246,
+        -1.09
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.822,
+        -0.45,
+        -1.266,
+        -0.822,
+        -0.453,
+        0.08,
+        -0.853,
+        -0.235,
+        -1.266,
+        -0.886,
+        0.024,
+        -0.554,
+        -0.853,
+        -0.246,
+        0.08,
+        -0.782,
+        0.16,
+        -1.184,
+        -0.82,
+        0.527,
+        -0.766,
+        -0.82,
+        0.527,
+        0.066,
+        0,
+        -0.523,
+        -1.266,
+        0,
+        -0.523,
+        0.08,
+        0.853,
+        -0.235,
+        -1.266,
+        0.853,
+        -0.246,
+        0.08,
+        -0.597,
+        0.602,
+        -0.855,
+        0,
+        0.624,
+        -0.805,
+        0,
+        0.624,
+        0.011,
+        0.822,
+        -0.45,
+        -1.266,
+        0.822,
+        -0.453,
+        0.08,
+        0.886,
+        -0.387,
+        -0.554,
+        0.782,
+        0.16,
+        -1.184,
+        0.82,
+        0.527,
+        -0.766,
+        0.82,
+        0.527,
+        0.066
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.886,
+        -0.387,
+        -0.07,
+        -0.886,
+        -0.397,
+        0.393,
+        -0.822,
+        -0.455,
+        1.218,
+        -0.886,
+        0.024,
+        -0.07,
+        -0.853,
+        -0.256,
+        1.218,
+        -0.82,
+        0.527,
+        -0.038,
+        -0.768,
+        0.027,
+        1.241,
+        0,
+        -0.523,
+        -0.024,
+        0,
+        -0.523,
+        1.218,
+        0.824,
+        0.33,
+        -0.091,
+        0,
+        0.624,
+        -0.091,
+        0.886,
+        -0.387,
+        -0.07,
+        0.886,
+        -0.397,
+        0.393,
+        0.822,
+        -0.455,
+        1.218,
+        0.853,
+        -0.256,
+        1.218,
+        0.82,
+        0.527,
+        -0.038,
+        0.768,
+        0.027,
+        1.241
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.822,
+        -0.455,
+        1.115,
+        -0.822,
+        -0.457,
+        1.943,
+        -0.818,
+        -0.456,
+        2.35,
+        -0.853,
+        -0.255,
+        1.115,
+        -0.818,
+        -0.248,
+        2.35,
+        -0.824,
+        0.06,
+        1.09,
+        -0.768,
+        0.027,
+        2.179,
+        0,
+        -0.523,
+        1.115,
+        0.824,
+        0.06,
+        1.09,
+        0,
+        0.084,
+        1.09,
+        0.822,
+        -0.455,
+        1.115,
+        0.822,
+        -0.457,
+        1.943,
+        0.818,
+        -0.456,
+        2.35,
+        0.853,
+        -0.255,
+        1.115,
+        0.824,
+        0.06,
+        1.09,
+        0.768,
+        0.027,
+        2.179
+      ]
+    }
+  ],
+  "suspension": {
+    "restLength": 0.35,
+    "maxTravel": 0.3,
+    "stiffness": 26,
+    "compression": 2.6,
+    "relaxation": 3.4,
+    "maxForce": 41538.46153846154,
+    "frictionSlip": 2.2,
+    "sideFrictionStiffness": 1
+  },
+  "wheels": [
+    {
+      "part": "wheel_FR",
+      "position": [
+        -0.76,
+        -0.175,
+        1.374
+      ],
+      "radius": 0.313,
+      "node": "wheel_FR",
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_FL",
+      "position": [
+        0.76,
+        -0.175,
+        1.374
+      ],
+      "radius": 0.313,
+      "node": "wheel_FL",
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_RR",
+      "position": [
+        -0.76,
+        -0.175,
+        -1.374
+      ],
+      "radius": 0.313,
+      "node": "wheel_RR",
+      "steer": false,
+      "drive": true
+    },
+    {
+      "part": "wheel_RL",
+      "position": [
+        0.76,
+        -0.175,
+        -1.374
+      ],
+      "radius": 0.313,
+      "node": "wheel_RL",
+      "steer": false,
+      "drive": true
+    }
+  ]
+}

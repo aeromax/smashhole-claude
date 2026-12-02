@@ -20,7 +20,7 @@ export async function fetchServerInfo(): Promise<{ passwordRequired: boolean; vo
 
 export async function connect(code: string | undefined, nickname: string, password: string): Promise<Room> {
   const client = new Client(endpoint);
-  const opts = { nickname, password, color: localStorage.getItem('color') ?? undefined };
+  const opts = { nickname, password, color: localStorage.getItem('color') ?? undefined, car: localStorage.getItem('car') ?? undefined };
   const room = code ? await client.joinById(code, opts) : await client.create(serverConfig.roomName, opts);
   if (!code) history.replaceState(null, '', `/r/${room.roomId}`);
   return room;

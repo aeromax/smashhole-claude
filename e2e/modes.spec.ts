@@ -30,7 +30,7 @@ test('CTF steal by collision, then Sumo on The Plate', async () => {
   const bId = await b.evaluate(() => window.__smashhole.room.sessionId);
 
   // Capture the Flag from the lobby's own mode picker.
-  await a.locator('#lobby select').selectOption('ctf', { timeout: 15000 });
+  await a.getByLabel('Game mode').selectOption('ctf', { timeout: 15000 });
   await a.locator('#lobby').getByRole('button', { name: 'Start' }).click();
   for (const p of [a, b]) await p.waitForFunction(() => window.__smashhole.room.state.phase === 'playing', null, { timeout: 15000 });
   for (const p of [a, b]) await p.waitForFunction(freshCar, null, { timeout: 10000 });
@@ -60,7 +60,7 @@ test('CTF steal by collision, then Sumo on The Plate', async () => {
   // Sumo: the room moves to The Plate; Bob drives off the edge and Alice takes the round.
   a.evaluate(() => window.__smashhole.room.send('host', { action: 'stop' }));
   await a.waitForFunction(() => window.__smashhole.room.state.phase === 'lobby', null, { timeout: 10000 });
-  await a.locator('#lobby select').selectOption('sumo', { timeout: 15000 });
+  await a.getByLabel('Game mode').selectOption('sumo', { timeout: 15000 });
   await a.locator('#lobby').getByRole('button', { name: 'Start' }).click();
   for (const p of [a, b]) await p.waitForFunction(() => window.__smashhole.room.state.phase === 'playing' && window.__smashhole.room.state.mapId === 'the-plate', null, { timeout: 15000 });
   for (const p of [a, b]) await p.waitForFunction(freshCar, null, { timeout: 10000 });

@@ -1,0 +1,406 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import type { CarDef } from '@smashhole/shared';
+import { createRenderer, createScene } from '../render/arena.ts';
+import { initRapier } from '../sim/world.ts';
+import { endpoint } from '../net/session.ts';
+import { parseCarAsset } from '../carAsset.ts';
+import { TestBay } from './bay.ts';
+import * as prep from './prep.ts';
+
+const $ = <T extends HTMLElement = HTMLInputElement>(s: string) => document.querySelector<T>(s)!;
+/** Names come from the imported file: escape before they go into HTML. */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const status = (text: string, kind: '' | 'ok' | 'bad' = '') => { const el = $('#status'); el.textContent = text; el.className = kind; };
+
+// ---- Sign in -----------------------------------------------------------------------------------------------------
+let password = sessionStorage.getItem('adminPassword') ?? '';
+const auth = () => ({ Authorization: `Bearer ${password}` });
+async function signIn(pw: string) {
+  const r = await fetch(`${endpoint}/api/admin/login`, { method: 'POST', headers: { Authorization: `Bearer ${pw}` } });
+  if (r.status === 204) { password = pw; sessionStorage.setItem('adminPassword', pw); $('#login').remove(); return true; }
+  $('#login-error').textContent = r.status === 503 ? 'Admin is off: set ADMIN_PASSWORD on the server.' : 'Wrong password.';
+  return false;
+}
+$('#login form').addEventListener('submit', (e) => { e.preventDefault(); void signIn($('#admin-password').value); });
+if (password) void signIn(password);
+
+// ---- Viewport ----------------------------------------------------------------------------------------------------
+const canvas = $<HTMLCanvasElement>('#canvas');
+const renderer = createRenderer(canvas);
+const { scene } = createScene(renderer);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 2000);
+camera.position.set(6, 3.5, 7);
+const orbit = new OrbitControls(camera, canvas);
+orbit.target.set(0, 0, 0);
+scene.add(new THREE.GridHelper(20, 40, 0x666666, 0x333333).translateY(-prep.RIDE_HEIGHT));
+scene.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -prep.RIDE_HEIGHT + 0.01, 3), 2.5, 0xffb020, 0.5, 0.3));
+const wrapper = new THREE.Group(); // the imported scene as loaded, re-oriented: the "materials" view
+wrapper.matrixAutoUpdate = false;
+scene.add(wrapper);
+const overlay = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+scene.add(overlay);
+const extras = new THREE.Group(); // wheel markers, colliders, centre of mass
+scene.add(extras);
+const comMarker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff2bd6, depthTest: false }));
+comMarker.renderOrder = 5;
+const gizmo = new TransformControls(camera, canvas);
+gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
+gizmo.addEventListener('objectChange', () => { settings.centerOfMass = comMarker.position.toArray().map(r2) as prep.Settings['centerOfMass']; syncInputs(); });
+scene.add(gizmo.getHelper());
+
+function resize() {
+  const r = canvas.parentElement!.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+  bay?.cam.resize(r.width / r.height);
+}
+addEventListener('resize', resize);
+
+// ---- State -------------------------------------------------------------------------------------------------------
+let model: prep.Model | null = null;
+let source: THREE.Object3D | null = null;
+let orient = new THREE.Matrix4();
+let settings: prep.Settings;
+const selected = new Set<number>();   // pieces
+let paint = new Set<number>();        // paint-split triangles
+let tool: 'select' | 'brush' | 'box' | 'orbit' = 'select';
+let neighbours: ((t: number) => Set<number>) | null = null;
+let centroids = new Float32Array(), normals = new Float32Array();
+let wheels: prep.WheelInfo[] = [];
+const r2 = (x: number) => Math.round(x * 100) / 100;
+Object.assign(window, { __carprep: { camera, get model() { return model; }, get settings() { return settings; }, get wheels() { return wheels; }, get bay() { return bay; }, prep } });
+
+const TAGS = ['', 'hood', 'trunk', 'door_FL', 'door_FR', 'door_RL', 'door_RR', 'bumper_F', 'bumper_R', 'fender_FL', 'fender_FR', 'fender_RL', 'fender_RR',
+  'spoiler', 'glass_front', 'glass_rear', 'glass_left', 'glass_right', 'light_FL', 'light_FR', 'light_RL', 'light_RR', 'wheel'];
+const tagOptions = (cur: string) => [...new Set([...TAGS, cur])].map((t) => `<option value="${esc(t)}"${t === cur ? ' selected' : ''}>${esc(t) || 'body (auto)'}</option>`).join('');
+$('#newtag').innerHTML = tagOptions('hood');
+$('#preset').innerHTML = Object.keys(prep.PRESETS).map((p) => `<option>${p}</option>`).join('');
+
+// ---- Import ------------------------------------------------------------------------------------------------------
+async function loadFile(file: File) {
+  status(`Loading ${file.name}…`);
+  const buf = await file.arrayBuffer();
+  const root = /\.fbx$/i.test(file.name) ? new FBXLoader().parse(buf, '') : (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, '')).scene;
+  model = prep.importScene(root);
+  source = root;
+  wrapper.clear(); wrapper.add(root);
+  orient = prep.autoOrient(model, Number($('#length').value));
+  settings = prep.defaultSettings(model);
+  prep.autoSplit(model);
+  prep.autoTag(model);
+  wheels = prep.detectWheels(model);
+  selected.clear(); paint.clear(); neighbours = null;
+  const id = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-car';
+  Object.assign(settings, { id, name: id.replace(/(^|-)(\w)/g, (_, s: string, c: string) => `${s ? ' ' : ''}${c.toUpperCase()}`) });
+  $('#paintmat').innerHTML = model.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  $('#drop').hidden = true;
+  geometryChanged();
+  syncInputs();
+  status(`${file.name}: ${prep.triCount(model).toLocaleString()} triangles, ${prep.livePieces(model).length} pieces, ${wheels.length} wheels found.`, wheels.length >= 4 ? 'ok' : '');
+}
+$('#file').addEventListener('change', () => { const f = $('#file').files?.[0]; if (f) void loadFile(f).catch((e) => status(String(e), 'bad')); });
+canvas.parentElement!.addEventListener('dragover', (e) => e.preventDefault());
+canvas.parentElement!.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void loadFile(f).catch((err) => status(String(err), 'bad')); });
+
+function reorient(mat: THREE.Matrix4) {
+  if (!model) return;
+  prep.transform(model, mat);
+  orient = mat.clone().multiply(orient);
+  orient = prep.fit(model, Number($('#length').value)).multiply(orient);
+  wheels = prep.detectWheels(model);
+  geometryChanged();
+}
+$('#orient').onclick = () => { if (!model || !source) return; model = prep.importScene(source); orient = prep.autoOrient(model, Number($('#length').value)); prep.autoSplit(model); prep.autoTag(model); wheels = prep.detectWheels(model); geometryChanged(); };
+$('#turn').onclick = () => reorient(new THREE.Matrix4().makeRotationY(Math.PI));
+$('#rot-x').onclick = () => reorient(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+$('#rot-z').onclick = () => reorient(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+$('#length').onchange = () => reorient(new THREE.Matrix4());
+
+/** Positions changed: rebuild the overlay, triangle centroids/normals and everything drawn from them. */
+function geometryChanged() {
+  if (!model) return;
+  wrapper.matrix.copy(orient); wrapper.matrixWorldNeedsUpdate = true;
+  const n = prep.triCount(model), pos = new Float32Array(n * 9);
+  centroids = new Float32Array(n * 3); normals = new Float32Array(n * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < n; t++) {
+    a.fromArray(model.pos, model.index[t * 3]! * 3); b.fromArray(model.pos, model.index[t * 3 + 1]! * 3); c.fromArray(model.pos, model.index[t * 3 + 2]! * 3);
+    a.toArray(pos, t * 9); b.toArray(pos, t * 9 + 3); c.toArray(pos, t * 9 + 6);
+    a.clone().add(b).add(c).divideScalar(3).toArray(centroids, t * 3);
+    b.sub(a).cross(c.sub(a)).normalize().toArray(normals, t * 3);
+  }
+  overlay.geometry.dispose();
+  overlay.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 9), 3));
+  overlay.geometry.computeVertexNormals();
+  overlay.geometry.computeBoundingSphere();
+  neighbours = null;
+  piecesChanged();
+}
+
+// ---- Pieces ------------------------------------------------------------------------------------------------------
+const hue = (p: number) => new THREE.Color().setHSL(((p * 0.618034) % 1), 0.65, 0.55);
+function piecesChanged() {
+  if (!model) return;
+  const m = model;
+  const col = overlay.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const colors = m.pieces.map((p, i) => (selected.has(i) ? new THREE.Color(1, 1, 1) : p.tag ? hue(i) : new THREE.Color(0.32, 0.32, 0.34)));
+  const red = new THREE.Color(1, 0.1, 0.1);
+  for (let t = 0; t < m.piece.length; t++) {
+    const cc = paint.has(t) ? red : colors[m.piece[t]!]!;
+    for (let k = 0; k < 3; k++) col.setXYZ(t * 3 + k, cc.r, cc.g, cc.b);
+  }
+  col.needsUpdate = true;
+  const showModel = $('#show-model').checked;
+  wrapper.visible = showModel; overlay.visible = !showModel;
+  const counts = new Map<number, number>();
+  for (const p of m.piece) counts.set(p, (counts.get(p) ?? 0) + 1);
+  const live = prep.livePieces(m).sort((a, b) => (m.pieces[a]!.tag || '~').localeCompare(m.pieces[b]!.tag || '~') || counts.get(b)! - counts.get(a)!);
+  $('#pieces').innerHTML = live.map((i) => `<div class="p${selected.has(i) ? ' sel' : ''}" data-piece="${i}">
+    <span class="sw" style="background:#${(m.pieces[i]!.tag ? hue(i) : new THREE.Color(0.32, 0.32, 0.34)).getHexString()}"></span>
+    <span class="name" title="${esc(m.pieces[i]!.name)}">${esc(m.pieces[i]!.name)} <span class="hint">${counts.get(i)}</span></span>
+    <select data-tag="${i}" aria-label="Part for ${esc(m.pieces[i]!.name)}">${tagOptions(m.pieces[i]!.tag)}</select></div>`).join('');
+  $('#selcount').textContent = `${paint.size.toLocaleString()} triangles`;
+  drawExtras();
+}
+$('#pieces').addEventListener('click', (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-piece]');
+  if (!row || (e.target as HTMLElement).tagName === 'SELECT') return;
+  pick(Number(row.dataset.piece), e.shiftKey);
+});
+$('#pieces').addEventListener('change', (e) => {
+  const sel = e.target as HTMLSelectElement;
+  if (!model || !sel.dataset.tag) return;
+  const p = Number(sel.dataset.tag);
+  for (const i of selected.has(p) ? selected : [p]) model.pieces[i]!.tag = sel.value;
+  if (sel.value === 'wheel' || prep.typeOf(sel.value) === 'wheel') wheels = prep.detectWheels(model);
+  piecesChanged();
+});
+function pick(p: number, add: boolean) {
+  if (!add) selected.clear();
+  if (selected.has(p) && add) selected.delete(p); else selected.add(p);
+  piecesChanged();
+}
+$('#show-model').onchange = () => piecesChanged();
+$('#split').onclick = () => { if (!model) return; status(`${prep.autoSplit(model)} pieces`); selected.clear(); wheels = []; piecesChanged(); };
+$('#autotag').onclick = () => { if (!model) return; prep.autoTag(model); wheels = prep.detectWheels(model); piecesChanged(); status(`Tagged. ${wheels.length} wheels.`); };
+$('#merge').onclick = () => {
+  if (!model || selected.size < 2) return status('Select two or more pieces (shift-click) to merge.');
+  const [first, ...rest] = [...selected];
+  prep.merge(model, first!, rest);
+  selected.clear(); selected.add(first!);
+  piecesChanged();
+};
+
+// ---- Viewport picking, brush and box -----------------------------------------------------------------------------
+const ray = new THREE.Raycaster();
+const ndc = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
+function hit(e: PointerEvent) {
+  ray.setFromCamera(ndc(e), camera);
+  return ray.intersectObject(overlay, false)[0];
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')) b.onclick = () => setTool(b.dataset.tool as typeof tool);
+function setTool(t: typeof tool) {
+  tool = t;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
+  orbit.enabled = t === 'select' || t === 'orbit';
+  if ((t === 'brush' || t === 'box') && $('#show-model').checked) { $('#show-model').checked = false; piecesChanged(); }
+}
+let down: { x: number; y: number; shift: boolean } | null = null;
+function brushAt(e: PointerEvent) {
+  const h = hit(e);
+  if (!h || !model) return;
+  const r = Number($('#brush').value), r2b = r * r, p = h.point, d = ray.ray.direction;
+  for (let t = 0; t < centroids.length / 3; t++) {
+    const dx = centroids[t * 3]! - p.x, dy = centroids[t * 3 + 1]! - p.y, dz = centroids[t * 3 + 2]! - p.z;
+    if (dx * dx + dy * dy + dz * dz > r2b) continue;
+    if (normals[t * 3]! * d.x + normals[t * 3 + 1]! * d.y + normals[t * 3 + 2]! * d.z > 0.3) continue; // back faces
+    if (down?.shift) paint.delete(t); else paint.add(t);
+  }
+  piecesChanged();
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (bay?.car || e.button !== 0) return;
+  down = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
+  if (tool === 'brush') brushAt(e);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!down) return;
+  if (tool === 'brush') brushAt(e);
+  if (tool === 'box') {
+    const r = canvas.getBoundingClientRect(), el = $('#boxsel');
+    Object.assign(el.style, { display: 'block', left: `${Math.min(down.x, e.clientX) - r.left}px`, top: `${Math.min(down.y, e.clientY) - r.top}px`, width: `${Math.abs(e.clientX - down.x)}px`, height: `${Math.abs(e.clientY - down.y)}px` });
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!down || !model) { down = null; return; }
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  if (tool === 'select' && moved < 4) { const h = hit(e); if (h?.faceIndex != null) pick(model.piece[h.faceIndex]!, e.shiftKey); }
+  if (tool === 'box') {
+    $('#boxsel').style.display = 'none';
+    const r = canvas.getBoundingClientRect();
+    const x0 = (Math.min(down.x, e.clientX) - r.left) / r.width * 2 - 1, x1 = (Math.max(down.x, e.clientX) - r.left) / r.width * 2 - 1;
+    const y1 = -((Math.min(down.y, e.clientY) - r.top) / r.height * 2 - 1), y0 = -((Math.max(down.y, e.clientY) - r.top) / r.height * 2 - 1);
+    const v = new THREE.Vector3();
+    for (let t = 0; t < centroids.length / 3; t++) {
+      v.fromArray(centroids, t * 3);
+      const facing = normals[t * 3]! * (v.x - camera.position.x) + normals[t * 3 + 1]! * (v.y - camera.position.y) + normals[t * 3 + 2]! * (v.z - camera.position.z) < 0;
+      v.project(camera);
+      if (!facing || v.x < x0 || v.x > x1 || v.y < y0 || v.y > y1 || v.z > 1) continue;
+      if (down.shift) paint.delete(t); else paint.add(t);
+    }
+    piecesChanged();
+  }
+  down = null;
+});
+const nb = () => (neighbours ??= prep.adjacency(model!));
+$('#grow').onclick = () => { if (model) { paint = prep.grow(paint, nb()); piecesChanged(); } };
+$('#shrink').onclick = () => { if (model) { paint = prep.shrink(paint, nb()); piecesChanged(); } };
+$('#clear').onclick = () => { paint.clear(); piecesChanged(); };
+$('#makepart').onclick = () => {
+  if (!model || !paint.size) return status('Paint or box-select some triangles first.');
+  const tag = $<HTMLSelectElement>('#newtag').value;
+  const p = prep.newPiece(model, paint, tag, `${tag || 'body'} (painted)`);
+  paint.clear(); selected.clear(); selected.add(p);
+  if (prep.typeOf(tag) === 'wheel') wheels = prep.detectWheels(model);
+  piecesChanged();
+  status(`New part: ${model.pieces[p]!.tag || 'body'}`, 'ok');
+};
+
+// ---- Wheels ------------------------------------------------------------------------------------------------------
+$('#wheels-detect').onclick = () => { if (model) { wheels = prep.detectWheels(model); piecesChanged(); status(`${wheels.length} wheels`, wheels.length >= 4 && wheels.length <= 6 ? 'ok' : 'bad'); } };
+$('#steer-rear').onchange = () => { settings.steerRear = $('#steer-rear').checked; };
+function renderWheels() {
+  $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<label>${w.id} radius <input type="number" step="0.01" min="0.1" max="1.5" data-wheel="${w.id}" value="${(settings.wheelRadius[w.id] ?? w.radius).toFixed(2)}" /></label>`).join('')
+    : 'Tag wheel pieces as "wheel" (or auto-tag), then detect.';
+}
+$('#wheels').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.wheel) { settings.wheelRadius[i.dataset.wheel] = Number(i.value); drawExtras(); } });
+
+function drawExtras() {
+  extras.clear();
+  if (!model) return;
+  for (const w of wheels) {
+    const r = settings.wheelRadius[w.id] ?? w.radius;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.02, 6, 32).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false }));
+    ring.position.copy(w.center); ring.renderOrder = 4;
+    extras.add(ring);
+  }
+  renderWheels();
+  const show = $('#show-colliders').checked;
+  if (show) {
+    const skip = (t: number) => wheels.some((w) => w.piece === model!.piece[t]);
+    for (const pts of prep.hulls(model, settings.hullCount, skip)) {
+      const v: THREE.Vector3[] = [];
+      for (let i = 0; i < pts.length; i += 3) v.push(new THREE.Vector3(pts[i], pts[i + 1], pts[i + 2]));
+      extras.add(new THREE.Mesh(new ConvexGeometry(v), new THREE.MeshBasicMaterial({ color: 0x3fd0ff, wireframe: true, transparent: true, opacity: 0.6 })));
+    }
+    comMarker.position.fromArray(settings.centerOfMass);
+    extras.add(comMarker);
+    gizmo.attach(comMarker);
+  } else gizmo.detach();
+}
+$('#show-colliders').onchange = () => drawExtras();
+
+// ---- Physics + paint + publish fields ----------------------------------------------------------------------------
+const fields: [string, keyof prep.Settings, 'n' | 's'][] = [
+  ['#mass', 'mass', 'n'], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n'], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
+  ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
+  ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'], ['#preset', 'preset', 's'],
+];
+function syncInputs() {
+  for (const [sel, key] of fields) ($(sel) as HTMLInputElement).value = String(settings[key]);
+  settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(v); });
+  $('#steer-rear').checked = settings.steerRear;
+}
+for (const [sel, key, kind] of fields) {
+  $(sel).addEventListener('change', () => {
+    if (!settings) return;
+    const v = ($(sel) as HTMLInputElement).value;
+    (settings as unknown as Record<string, unknown>)[key] = kind === 'n' ? Number(v) : v;
+    if (key === 'preset') {
+      const P = prep.PRESETS[settings.preset];
+      Object.assign(settings, { mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph });
+      syncInputs();
+    }
+    if (key === 'hullCount') drawExtras();
+    liveUpdate();
+  });
+}
+for (const [i, a] of ['x', 'y', 'z'].entries()) $(`#com-${a}`).addEventListener('change', () => { settings.centerOfMass[i] = Number($(`#com-${a}`).value); drawExtras(); liveUpdate(); });
+
+function build() {
+  if (!model) throw new Error('Import a model first');
+  if (!/^[a-z0-9-]+$/.test(settings.id)) throw new Error('Car id: lowercase letters, digits and dashes only');
+  return prep.buildCar(model, settings);
+}
+async function exportGlb(def: CarDef, carScene: THREE.Scene) {
+  carScene.userData = { smashhole: def };
+  return await new GLTFExporter().parseAsync(carScene, { binary: true, maxTextureSize: 2048 }) as ArrayBuffer;
+}
+
+// ---- Test bay ----------------------------------------------------------------------------------------------------
+let bay: TestBay | undefined;
+let bayAsset: Awaited<ReturnType<typeof parseCarAsset>> | undefined;
+$('#test').onclick = async () => {
+  try {
+    const { def, scene: carScene } = build();
+    bayAsset = await parseCarAsset(await exportGlb(def, carScene), def); // the same round trip the game does
+    bay ??= new TestBay(renderer, await initRapier());
+    bay.spawn(def, bayAsset, settings.paintColor);
+    resize();
+    $('#bayhud').style.display = 'block';
+    status('Test bay: drive it into the wall.', 'ok');
+  } catch (e) { status(e instanceof Error ? e.message : String(e), 'bad'); }
+};
+$('#test-exit').onclick = () => { bay?.car?.dispose(); if (bay) bay.car = undefined; $('#bayhud').style.display = 'none'; };
+$('#test-reset').onclick = () => bay?.reset(settings.paintColor);
+/** Physics changes respawn the test car with the new car.json (the model is unchanged). */
+function liveUpdate() {
+  if (!bay?.car || !bayAsset) return;
+  try { bay.spawn(build().def, bayAsset, settings.paintColor); } catch (e) { status(String(e), 'bad'); }
+}
+
+$('#publish').onclick = async () => {
+  try {
+    const { def, scene: carScene } = build();
+    const glb = await exportGlb(def, carScene);
+    status(`Publishing ${def.id} (${(glb.byteLength / 1e6).toFixed(1)} MB)…`);
+    const r = await fetch(`${endpoint}/api/admin/cars`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'model/gltf-binary' }, body: glb });
+    const body = await r.json() as { id?: string; error?: string };
+    if (!r.ok) throw new Error(body.error ?? r.statusText);
+    status(`Published "${def.name}" (${body.id}). It's in the garage now.`, 'ok');
+  } catch (e) { status(`Publish failed: ${e instanceof Error ? e.message : String(e)}`, 'bad'); }
+};
+$('#template').onclick = () => {
+  const text = [
+    'Smashhole Car Prep: parts list template',
+    'Split the model in Blender, name each object after its part, export .glb and re-import here.',
+    'Forward is +Z (Blender: -Y forward, Z up converts automatically), +X is the car\'s left. Anything unnamed becomes body.',
+    '', ...TAGS.filter(Boolean).map((t) => (t === 'wheel' ? 'wheel_FL, wheel_FR, wheel_RL, wheel_RR (wheel_RL2, wheel_RR2 for a third axle)' : t)),
+  ].join('\n');
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'smashhole-parts.txt' });
+  a.click();
+};
+
+// ---- Loop --------------------------------------------------------------------------------------------------------
+resize();
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (bay?.car) {
+    bay.frame(dt);
+    const c = bay.car;
+    $('#bayhud').textContent = `${Math.round(Math.abs(c.vehicle.speed) * 3.6)} km/h · ${c.wrecked ? 'WRECKED' : `engine ${Math.round(c.engine.health)}%`}`;
+    renderer.render(bay.scene, bay.cam.camera);
+    return;
+  }
+  orbit.update();
+  renderer.render(scene, camera);
+});

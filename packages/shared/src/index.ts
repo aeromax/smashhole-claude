@@ -34,7 +34,9 @@ export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);
 export const voiceConfig = parseConfig('voice.json', VoiceConfigSchema, voiceJson);
 export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJson);
 
-// ponytail: content is bundled statically for now; the server-side content manifest lands with M4/M7.
+/** The garage's default pick; published cars come from the server's /api/cars manifest. */
+export const DEFAULT_CAR = 'sedan';
+// The box-built placeholder stays bundled: headless tests drive it, and it is the fallback if the manifest fails.
 export const cars = { 'placeholder-sedan': parseConfig('cars/placeholder-sedan/car.json', CarDefSchema, sedanJson) };
 export const maps: Record<string, MapDef> = {
   'the-pit': parseConfig('maps/the-pit/map.json', MapDefSchema, thePitJson),

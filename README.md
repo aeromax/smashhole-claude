@@ -15,10 +15,18 @@ pnpm lint       # eslint + typecheck
 pnpm test       # vitest
 pnpm build      # builds the client into apps/client/dist
 pnpm start      # production server: serves the built client and the game on $PORT
-pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby, CTF steal + Sumo
+pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby, CTF steal + Sumo, Car Prep
 pnpm e2e:voice  # Playwright: four browsers against a local LiveKit in Docker
 ```
 
 Voice needs a LiveKit Cloud project: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (see `.env.example`). For local voice testing you can run `docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp livekit/livekit-server:v1.13.11 --dev --bind 0.0.0.0 --node-ip 127.0.0.1` and use `ws://localhost:7880`, `devkey`, `secret`.
+
+## Adding cars (Car Prep)
+
+Set `ADMIN_PASSWORD` on the server and open `/admin/cars/` (in dev: `ADMIN_PASSWORD=… pnpm dev`, then http://localhost:5173/admin/cars/). Drop in a `.glb`, embedded `.gltf` or `.fbx`, check the auto-tags, paint-split anything the auto-split missed, confirm the wheels, set physics, drive it in the test bay, and publish. It lands in the lobby's garage straight away.
+
+Published cars go to `content/cars/<id>/` (`car.glb` + `car.json`), or to `CARS_DIR` if set. In production, point `CARS_DIR` at a persistent volume; otherwise a redeploy wipes cars published on the live site (the ones in the repo stay).
+
+The six shipped cars are made the same way, by Playwright driving the real tool: `pnpm cars:sources` regenerates the source models in `content/sources/`, and `pnpm cars:build` runs them through Car Prep into `content/cars/`.
 
 Deploy target: one Coolify app built from the root `Dockerfile` (see `docs/DECISIONS.md`).

@@ -1,6 +1,6 @@
 import { Room, type Client } from '@colyseus/core';
 import {
-  HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, SNAPSHOT_BYTES, SetupSchema, WreckedSchema, decodeSnapshot, mapForMode, modesConfig, netConfig, serverConfig,
+  DEFAULT_CAR, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, SNAPSHOT_BYTES, SetupSchema, WreckedSchema, decodeSnapshot, mapForMode, modesConfig, netConfig, serverConfig,
   type GameEvent, type ImpactEvent, type ModeId, type Phase, type WreckedMsg,
 } from '@smashhole/shared';
 import { MatchState, Player } from './state.ts';
@@ -18,6 +18,10 @@ const MODE_CLASSES: Record<ModeId, new (ctx: ModeContext) => GameMode> = {
 };
 const roundsFor = (m: ModeId) => (m === 'derby' ? modesConfig.derby.rounds : m === 'sumo' ? modesConfig.sumo.rounds : 1);
 import { kickFromVoice, mintVoiceToken } from '../voice.ts';
+import { listCars } from '../cars.ts';
+
+/** A car the garage offers: built-in box cars or published Car Prep cars. */
+const carExists = (id: string) => listCars().some((c) => c.def.id === id);
 
 const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O, they read like 1/0
@@ -131,6 +135,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const p = this.state.players.get(client.sessionId);
       if (!this.allow(client, MSG.setup) || !r.success || !p) return;
       if (r.data.color) p.color = r.data.color;
+      // Cars change only in the lobby; the life bump makes every client rebuild it.
+      if (r.data.car && r.data.car !== p.car && this.state.phase === 'lobby' && carExists(r.data.car)) { p.car = r.data.car; p.life++; }
       if (r.data.ready !== undefined) p.ready = r.data.ready;
     });
 
@@ -153,13 +159,14 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     return true;
   }
 
-  onJoin(client: Client, options?: { nickname?: string; color?: string }) {
+  onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string }) {
     const used = new Set([...this.state.players.values()].map((p) => p.slot));
     const slot = [...Array(serverConfig.maxPlayers).keys()].find((i) => !used.has(i)) ?? 0;
     const nickname = String(options?.nickname ?? '').trim().slice(0, 20) || `Idiot ${slot + 1}`;
     const color = typeof options?.color === 'string' && /^#[0-9a-f]{6}$/i.test(options.color) ? options.color : PALETTE[slot]!;
+    const car = typeof options?.car === 'string' && carExists(options.car) ? options.car : DEFAULT_CAR;
     this.state.players.set(client.sessionId, new Player({
-      nickname, color, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, role: '',
+      nickname, color, car, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, role: '',
     }));
     if (!this.state.hostId) this.state.hostId = client.sessionId;
     this.mode.onPlayerJoin(client.sessionId);

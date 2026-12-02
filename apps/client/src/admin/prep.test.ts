@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importScene, livePieces, newPiece, type Model } from './prep.ts';
+
+async function load(id: string): Promise<Model> {
+  const buf = readFileSync(new URL(`../../../../content/sources/${id}.glb`, import.meta.url));
+  const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  return importScene(gltf.scene);
+}
+const tags = (m: Model) => livePieces(m).map((p) => m.pieces[p]!.tag).filter(Boolean).sort();
+
+describe('Car Prep pipeline', () => {
+  it('orients a +X, centimetre, single-mesh download to 4.5 m facing +Z, ground below the origin', async () => {
+    const m = await load('sedan');
+    autoOrient(m, 4.5);
+    const b = bounds(m), s = b.getSize(new THREE.Vector3());
+    expect(s.z).toBeCloseTo(4.5, 3);
+    expect(s.x).toBeLessThan(2.2);
+    expect(b.min.y).toBeCloseTo(-0.75, 3);
+    // Headlights ended up at the front.
+    const head = m.materials.findIndex((x) => x.name === 'Headlight');
+    const t = m.triMat.indexOf(head);
+    expect(m.pos[m.index[t * 3]! * 3 + 2]!).toBeGreaterThan(2);
+  });
+
+  it('splits by material and island, then tags panels, glass, lights, bumpers and four wheels', async () => {
+    const m = await load('sedan');
+    autoOrient(m, 4.7);
+    expect(autoSplit(m)).toBeGreaterThan(20);
+    autoTag(m);
+    const t = tags(m);
+    for (const id of ['hood', 'trunk', 'door_FL', 'door_FR', 'door_RL', 'door_RR', 'glass_front', 'glass_rear', 'glass_left', 'glass_right',
+      'light_FL', 'light_FR', 'light_RL', 'light_RR', 'bumper_F', 'bumper_R', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']) expect(t).toContain(id);
+    const fl = detectWheels(m).find((w) => w.id === 'wheel_FL')!;
+    expect(fl.center.x).toBeGreaterThan(0); // +x is the car's left
+    expect(fl.center.z).toBeGreaterThan(0);
+    expect(fl.radius).toBeCloseTo(0.33, 1);
+  });
+
+  it('builds a valid car.json with hull colliders and a mesh per part; untagged shell becomes body panels', async () => {
+    const m = await load('shitbox');
+    autoOrient(m, 3.9);
+    autoSplit(m);
+    autoTag(m);
+    const { def, scene } = buildCar(m, { ...defaultSettings(m, 'Shitbox'), id: 'shitbox' });
+    expect(def.paintMaterial).toBe('Body_Paint');
+    expect(def.colliders).toHaveLength(4);
+    expect(def.wheels.filter((w) => w.steer).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']);
+    expect(def.wheels.filter((w) => w.drive).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']); // FWD preset
+    const ids = def.parts.map((p) => p.id);
+    for (const id of ['body_front', 'body_rear', 'body_left', 'body_right', 'roof', 'hood', 'engine']) expect(ids).toContain(id);
+    for (const p of def.parts) if (p.node) expect(scene.getObjectByName(p.node)).toBeDefined();
+    for (const w of def.wheels) {
+      const o = scene.getObjectByName(w.node!) as THREE.Mesh;
+      o.geometry.computeBoundingBox();
+      expect(o.geometry.boundingBox!.getCenter(new THREE.Vector3()).length()).toBeLessThan(0.02); // centred for spinning
+    }
+  });
+
+  it('paint-split moves triangles into a new tagged part', async () => {
+    const m = await load('sedan');
+    autoOrient(m, 4.7);
+    autoSplit(m);
+    autoTag(m);
+    // Everything of the main shell ahead of the front wheels and above the bumper: a fender-ish chunk.
+    const shell = m.piece[0]!;
+    const sel = [];
+    for (let t = 0; t < m.piece.length; t++) {
+      const i = m.index[t * 3]! * 3;
+      if (m.piece[t] === shell && m.pos[i + 2]! > 1.8 && m.pos[i]! > 0.5) sel.push(t);
+    }
+    expect(sel.length).toBeGreaterThan(10);
+    newPiece(m, sel, 'fender_FL');
+    const { def } = buildCar(m, { ...defaultSettings(m), id: 'sedan' });
+    expect(def.parts.find((p) => p.id === 'fender_FL')?.type).toBe('fender');
+  });
+
+  it('finds six wheels on the garbage truck and steers only the front axle', async () => {
+    const m = await load('garbage-truck');
+    autoOrient(m, 8.4);
+    autoSplit(m);
+    autoTag(m);
+    const { def } = buildCar(m, { ...defaultSettings(m, 'Truck'), id: 'garbage-truck' });
+    expect(def.wheels.map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RL2', 'wheel_RR', 'wheel_RR2']);
+    expect(def.wheels.filter((w) => w.steer)).toHaveLength(2);
+  });
+});

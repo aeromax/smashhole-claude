@@ -19,11 +19,12 @@ export class CarCamera {
     this.snapped = false;
   }
 
-  update(dt: number, car: THREE.Object3D, speed: number, lookBack: boolean, shake = 0) {
+  /** `size` scales distances for long vehicles (1 = a 4.6 m car). */
+  update(dt: number, car: THREE.Object3D, speed: number, lookBack: boolean, shake = 0, size = 1) {
     const cam = this.camera;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
     if (this.mode === 'hood') {
-      cam.position.set(...cfg.hood.offset).applyMatrix4(car.matrixWorld);
+      cam.position.set(...cfg.hood.offset).multiplyScalar(size).applyMatrix4(car.matrixWorld);
       cam.up.set(0, 1, 0).applyQuaternion(car.quaternion);
       this.look.copy(cam.position).addScaledVector(fwd, lookBack ? -10 : 10);
       cam.lookAt(this.look);
@@ -33,14 +34,14 @@ export class CarCamera {
       const flat = fwd.setY(0);
       if (flat.lengthSq() > 0.04) this.heading.lerp(flat.normalize(), 1 - Math.exp(-6 * dt)).normalize();
       const dir = lookBack ? -1 : 1;
-      this.target.copy(car.position).addScaledVector(this.heading, -c.distance * dir).setY(car.position.y + c.height);
+      this.target.copy(car.position).addScaledVector(this.heading, -c.distance * size * dir).setY(car.position.y + c.height * size);
       if (!this.snapped || lookBack !== this.lastLookBack) cam.position.copy(this.target);
       else cam.position.lerp(this.target, 1 - Math.exp(-c.lag * dt));
       this.snapped = true;
       this.lastLookBack = lookBack;
       cam.position.y = Math.max(cam.position.y, 0.5);
       cam.up.set(0, 1, 0);
-      this.look.copy(car.position).setY(car.position.y + c.lookHeight);
+      this.look.copy(car.position).setY(car.position.y + c.lookHeight * size);
       cam.lookAt(this.look);
     }
     if (shake > 0) {
