@@ -25,16 +25,18 @@ export function createServer() {
         const file = carModelPath(req.params.id);
         if (file) res.sendFile(file, { maxAge: '1y' }); else res.sendStatus(404);
       });
-      // Car Prep admin API (Authorization: Bearer <ADMIN_PASSWORD>). Checked before any body is read. Wrong passwords
-      // are slowed down, and an IP with 5 recent failures is locked out for a minute, doubling on each further lockout.
-      const fails = new Map<string, { n: number; until: number; lockouts: number }>();
+      // Car Prep admin API (Authorization: Bearer <ADMIN_PASSWORD>), checked before any body is read. Wrong passwords
+      // are slowed down and share one global budget: past 20 in 10 minutes, admin answers 429 without checking until
+      // the window ends. Behind a proxy every client has the same IP, so per-IP counting would lock out everyone anyway;
+      // this keeps no per-client state. Trade-off: a flood of guesses blocks the admin page (not the game) for up to
+      // 10 minutes, so use a long ADMIN_PASSWORD.
+      const budget = { fails: 0, windowEnd: 0 };
       const admin: express.RequestHandler = (req, res, next) => {
         if (!process.env.ADMIN_PASSWORD) { res.status(503).json({ error: 'ADMIN_PASSWORD is not set on the server' }); return; }
-        const ip = req.ip ?? '?', f = fails.get(ip) ?? { n: 0, until: 0, lockouts: 0 };
-        if (Date.now() < f.until) { res.status(429).json({ error: 'Too many wrong passwords; try again later' }); return; }
-        if (isAdmin(req.get('authorization'))) { fails.delete(ip); next(); return; }
-        if (++f.n >= 5) { f.lockouts++; f.until = Date.now() + 60_000 * 2 ** (f.lockouts - 1); f.n = 0; }
-        fails.set(ip, f);
+        if (Date.now() > budget.windowEnd) Object.assign(budget, { fails: 0, windowEnd: Date.now() + 10 * 60_000 });
+        if (budget.fails >= 20) { res.status(429).json({ error: 'Too many wrong passwords; try again in a few minutes' }); return; }
+        if (isAdmin(req.get('authorization'))) { next(); return; }
+        budget.fails++;
         setTimeout(() => res.status(401).json({ error: 'Wrong admin password' }), 600);
       };
       app.post('/api/admin/login', admin, (_req, res) => { res.sendStatus(204); });
