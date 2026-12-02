@@ -81,25 +81,29 @@ describe('server', () => {
 });
 
 describe('voice token', () => {
-  const post = (body: object) => fetch(`${url}/api/voice-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const ask = (r: Room) => new Promise<{ token?: string; url?: string; error?: string }>((resolve) => { r.onMessage(MSG.voiceToken, resolve); r.send(MSG.voiceToken); });
 
-  it('is 503 without LiveKit env, and only mints for a player who is in the room', async () => {
-    expect((await post({ roomCode: 'ABCD', sessionId: 'x' })).status).toBe(503);
+  it('says voice is off without LiveKit env', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    expect((await ask(a)).error).toMatch(/not configured/);
+    await a.leave();
+  });
+
+  it('mints a 6 h token scoped to the room, always for the asking session (no impersonation)', async () => {
     Object.assign(process.env, { LIVEKIT_URL: 'wss://example.livekit.cloud', LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 'secret-secret-secret-secret-secret' });
     try {
       const a = await new Client(url).create(serverConfig.roomName, { nickname: 'Dave' });
-      await until(() => a.state.players?.size === 1);
-      expect((await post({ roomCode: a.roomId, sessionId: 'not-a-player' })).status).toBe(403);
-      expect((await post({ roomCode: 'ZZZZ', sessionId: a.sessionId })).status).toBe(403);
-      const ok = await post({ roomCode: a.roomId, sessionId: a.sessionId });
-      expect(ok.status).toBe(200);
-      const { token, url: lk } = (await ok.json()) as { token: string; url: string };
-      expect(lk).toBe('wss://example.livekit.cloud');
-      const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string; exp: number; nbf?: number; video: { room: string; roomJoin: boolean } };
-      expect(claims.sub).toBe(a.sessionId);
-      expect(claims.video).toMatchObject({ room: a.roomId, roomJoin: true });
+      const b = await new Client(url).joinById(a.roomId, { nickname: 'Mike' });
+      for (const r of [a, b]) r.onMessage(MSG.impactLog, () => {});
+      const res = await ask(b);
+      expect(res.url).toBe('wss://example.livekit.cloud');
+      const claims = JSON.parse(Buffer.from(res.token!.split('.')[1]!, 'base64url').toString()) as { sub: string; exp: number; video: Record<string, unknown> };
+      expect(claims.sub).toBe(b.sessionId);
+      expect(claims.video).toMatchObject({ room: a.roomId, roomJoin: true, canPublishData: false });
       expect(claims.exp - Math.floor(Date.now() / 1000)).toBeGreaterThan(5.9 * 3600);
-      await a.leave();
+      const http = await fetch(`${url}/api/voice-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomCode: a.roomId, sessionId: a.sessionId }) });
+      expect(http.status).toBe(404); // the old HTTP endpoint that trusted a client-supplied sessionId is gone
+      await a.leave(); await b.leave();
     } finally {
       delete process.env.LIVEKIT_URL; delete process.env.LIVEKIT_API_KEY; delete process.env.LIVEKIT_API_SECRET;
     }

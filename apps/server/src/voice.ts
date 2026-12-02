@@ -1,8 +1,5 @@
-import { AccessToken } from 'livekit-server-sdk';
-import { matchMaker } from '@colyseus/core';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { voiceConfig } from '@smashhole/shared';
-import { passwordOk } from './rooms/MatchRoom.ts';
-import type { MatchState } from './rooms/state.ts';
 
 /** LiveKit Cloud (or a local livekit-server --dev) from env. Voice is off when any is missing. */
 export function voiceEnv() {
@@ -11,19 +8,22 @@ export function voiceEnv() {
 }
 
 /**
- * Mint a LiveKit token for one authenticated player: right password, and a session that is in that room right now.
- * Scoped to the LiveKit room named after the room code; identity = Colyseus sessionId so voices map to cars.
+ * Mint a LiveKit token for a player who is connected to the room. Called from inside the Colyseus room with the
+ * sender's own sessionId, so a player can only ever get a token as themselves. Scoped to the LiveKit room named after
+ * the room code; 6 h expiry per the spec. Grants: join, publish audio, subscribe, and update own attributes (radio).
  */
-export async function mintVoiceToken(body: unknown): Promise<{ status: number; json: object }> {
+export async function mintVoiceToken(roomCode: string, identity: string, name: string) {
   const env = voiceEnv();
-  if (!env) return { status: 503, json: { error: 'Voice is not configured on this server.' } };
-  const { roomCode, sessionId, password } = (body ?? {}) as Record<string, unknown>;
-  if (typeof roomCode !== 'string' || typeof sessionId !== 'string') return { status: 400, json: { error: 'roomCode and sessionId required' } };
-  if (!passwordOk(password)) return { status: 401, json: { error: 'Wrong password' } };
-  const room = matchMaker.getLocalRoomById(roomCode) as { state?: MatchState } | undefined;
-  const player = room?.state?.players.get(sessionId);
-  if (!player) return { status: 403, json: { error: 'Not in that room' } };
-  const at = new AccessToken(env.key, env.secret, { identity: sessionId, name: player.nickname, ttl: voiceConfig.tokenTtl });
-  at.addGrant({ roomJoin: true, room: roomCode, canPublish: true, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: true });
-  return { status: 200, json: { token: await at.toJwt(), url: env.url } };
+  if (!env) return null;
+  const at = new AccessToken(env.key, env.secret, { identity, name, ttl: voiceConfig.tokenTtl });
+  at.addGrant({ roomJoin: true, room: roomCode, canPublish: true, canSubscribe: true, canPublishData: false, canUpdateOwnMetadata: true });
+  return { token: await at.toJwt(), url: env.url };
+}
+
+/** Drop a player who left the game from voice too, so their still-valid token can't keep them listening. */
+export async function kickFromVoice(roomCode: string, identity: string) {
+  const env = voiceEnv();
+  if (!env) return;
+  const host = env.url.replace(/^ws/, 'http');
+  await new RoomServiceClient(host, env.key, env.secret).removeParticipant(roomCode, identity).catch(() => undefined);
 }

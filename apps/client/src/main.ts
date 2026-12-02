@@ -121,11 +121,9 @@ async function join() {
     return;
   }
   let error: string | undefined;
-  let password: string;
   for (;;) {
     const code = roomCodeFromUrl();
     const form = await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
-    password = form.password;
     try {
       room = await connect(code, form.nickname, form.password);
       break;
@@ -166,7 +164,7 @@ async function join() {
   voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
   if (info.voice) {
     try {
-      const { token, url } = await fetchVoiceToken(room.roomId, me, password);
+      const { token, url } = await fetchVoiceToken(room);
       voice = new VoiceChat(audio);
       await voice.connect(url, token);
     } catch (e) {
