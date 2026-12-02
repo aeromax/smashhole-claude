@@ -5,7 +5,7 @@ import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
-import { mintVoiceToken, voiceEnv } from './voice.ts';
+import { voiceEnv } from './voice.ts';
 
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
@@ -19,10 +19,6 @@ export function createServer() {
     express: (app) => {
       app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
       app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD), voice: Boolean(voiceEnv()) }); });
-      app.post('/api/voice-token', express.json({ limit: '2kb' }), async (req, res) => {
-        const { status, json } = await mintVoiceToken(req.body);
-        res.status(status).json(json);
-      });
       // Production: serve the built client from the same origin. In dev, Vite serves it.
       if (existsSync(clientDist)) {
         app.use(express.static(clientDist));

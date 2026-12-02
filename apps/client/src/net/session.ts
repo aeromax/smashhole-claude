@@ -1,5 +1,5 @@
 import { Client, type Room } from '@colyseus/sdk';
-import { serverConfig } from '@smashhole/shared';
+import { MSG, serverConfig } from '@smashhole/shared';
 
 // Dev: Vite serves the page and the game server runs on its own port. Prod: same origin.
 export const endpoint = import.meta.env.DEV
@@ -26,9 +26,14 @@ export async function connect(code: string | undefined, nickname: string, passwo
   return room;
 }
 
-export async function fetchVoiceToken(roomCode: string, sessionId: string, password: string) {
-  const r = await fetch(`${endpoint}/api/voice-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomCode, sessionId, password }) });
-  const json = (await r.json()) as { token?: string; url?: string; error?: string };
-  if (!r.ok || !json.token || !json.url) throw new Error(json.error ?? `voice token ${r.status}`);
-  return { token: json.token, url: json.url };
+/** Ask the room for a LiveKit token; the server mints it for this connection's own session only. */
+export function fetchVoiceToken(room: Room) {
+  return new Promise<{ token: string; url: string }>((resolve, reject) => {
+    const off = room.onMessage(MSG.voiceToken, (m: { token?: string; url?: string; error?: string }) => {
+      off();
+      if (m.token && m.url) resolve({ token: m.token, url: m.url }); else reject(new Error(m.error ?? 'no voice token'));
+    });
+    room.send(MSG.voiceToken);
+    setTimeout(() => { off(); reject(new Error('voice token timed out')); }, 10000);
+  });
 }

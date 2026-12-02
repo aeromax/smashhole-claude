@@ -7,6 +7,7 @@ import { MatchState, Player } from './state.ts';
 import type { GameMode, ModeContext } from '../modes/GameMode.ts';
 import { FreeRoam } from '../modes/FreeRoam.ts';
 import { ClassicDerby } from '../modes/ClassicDerby.ts';
+import { kickFromVoice, mintVoiceToken } from '../voice.ts';
 
 const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O, they read like 1/0
@@ -27,7 +28,7 @@ export function passwordOk(given: unknown) {
 
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
-const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2 };
+const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1 };
 
 export class MatchRoom extends Room<{ state: MatchState }> {
   maxClients = serverConfig.maxPlayers;
@@ -92,6 +93,13 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (this.mode.respawns) this.respawnTimers.set(client.sessionId, modesConfig['free-roam'].respawnSeconds);
     });
 
+    // Voice tokens are minted for the sender's own session over its own connection: no way to ask for someone else's.
+    this.onMessage(MSG.voiceToken, async (client) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !this.allow(client, MSG.voiceToken)) return;
+      client.send(MSG.voiceToken, (await mintVoiceToken(this.roomId, client.sessionId, p.nickname)) ?? { error: 'Voice is not configured on this server.' });
+    });
+
     this.onMessage('hp', (client, hp: unknown) => {
       const p = this.state.players.get(client.sessionId);
       if (p && this.allow(client, 'hp') && typeof hp === 'number' && hp >= 0 && hp <= 1) p.health = hp;
@@ -142,6 +150,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const p = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.impactLog.delete(client.sessionId);
+    void kickFromVoice(this.roomId, client.sessionId);
     this.budgets.delete(client.sessionId);
     this.mode.onPlayerLeave(client.sessionId);
     if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players.keys()][0] ?? '';

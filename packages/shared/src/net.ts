@@ -11,6 +11,7 @@ export const MSG = {
   impactLog: 'log',   // server -> late joiner: impacts since each car's last respawn
   setup: 'setup',     // client -> server: paint, car, ready
   host: 'host',       // host -> server: mode/map/start/stop
+  voiceToken: 'vt',   // client -> server (empty) -> same client: LiveKit token for itself
 } as const;
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]).refine((v) => v.every(Number.isFinite));
