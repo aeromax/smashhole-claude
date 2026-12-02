@@ -243,8 +243,10 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.mode.onEvent({ type: 'wreck', victim: id, attacker, cause });
     p.alive = false;
     // Wrecked cars explode: the fire sets off explosive props nearby, credited like any chain reaction.
-    const at = this.ctx.cars.get(id)?.pos;
-    if (at) this.props.ignite(at, damageConfig.explosion.radius, attacker ?? id);
+    // The attacker is credited only if their car is actually near the wreck; otherwise the wrecked driver is.
+    const at = this.ctx.cars.get(id)?.pos, ap = attacker ? this.ctx.cars.get(attacker)?.pos : undefined;
+    const near = !!at && !!ap && Math.hypot(at[0] - ap[0], at[1] - ap[1], at[2] - ap[2]) <= propsConfig.maxOwnDistance;
+    if (at) this.props.ignite(at, damageConfig.explosion.radius, near ? attacker : id);
     this.ctx.cars.delete(id);
     this.broadcast(MSG.gameEvent, { type: 'wreck', victim: id, attacker, cause } satisfies GameEvent);
     if (this.mode.respawns) this.respawnTimers.set(id, modesConfig['free-roam'].respawnSeconds);
@@ -295,7 +297,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const cv = this.ctx.cars.get(victim), ca = this.ctx.cars.get(attacker);
     if (!cv || !ca || Math.hypot(cv.pos[0] - ca.pos[0], cv.pos[1] - ca.pos[1], cv.pos[2] - ca.pos[2]) > modesConfig.claimMaxDistance) return;
     const mass = (id: string) => listCars().find((c) => c.def.id === this.state.players.get(id)?.car)?.def.mass ?? 2000;
-    const closing = Math.hypot(ca.vel[0] - cv.vel[0], ca.vel[1] - cv.vel[1], ca.vel[2] - cv.vel[2]);
+    // Snapshot velocities are client-reported; clamp the closing speed to what two cars at maxCarSpeed could reach.
+    const closing = Math.min(Math.hypot(ca.vel[0] - cv.vel[0], ca.vel[1] - cv.vel[1], ca.vel[2] - cv.vel[2]), 2 * netConfig.maxCarSpeed);
     const cap = damageConfig.minImpulse + closing * Math.max(mass(victim), mass(attacker)) * 2;
     this.mode.onDamage?.(victim, attacker, Math.min(impulse, cap));
   }

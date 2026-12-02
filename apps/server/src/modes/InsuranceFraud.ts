@@ -23,7 +23,7 @@ export class InsuranceFraud implements GameMode {
     const v = this.ctx.cars.get(attacker)?.vel ?? [0, 0, 0];
     const bonus = Math.max(1, Math.hypot(v[0], v[2]) / cfg.speedBonusPerMs);
     const fault = hitter(this.ctx, victim, attacker) === victim ? cfg.ownFaultScale : 1;
-    // ponytail: the victim reports its own impulse, so a modified client could inflate claims; fine among friends.
+    // The room has already checked both cars were close and capped the impulse at what their closing speed allows.
     const amount = Math.round(Math.max(0, impulse - damageConfig.minImpulse) * cfg.dollarsPerImpulse * bonus * fault);
     if (amount <= 0) return;
     p.score += amount;

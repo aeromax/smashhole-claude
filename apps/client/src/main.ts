@@ -350,7 +350,7 @@ function step(input: FrameInput) {
     if (!c1 || !c2 || !(car.isChassis(c1) || car.isChassis(c2))) return;
     const other = car.isChassis(c1) ? c2 : c1;
     const remote = remoteByChassis(other);
-    const impulse = e.totalForceMagnitude() * dt;
+    let impulse = e.totalForceMagnitude() * dt;
     const prop = props.propOf(other);
     if (prop && before) {
       const heading = new THREE.Vector3(before.x, 0, before.z);
@@ -370,6 +370,10 @@ function step(input: FrameInput) {
       if (now > cd && closing > 1) {
         const k = netConfig.remoteHitBoost * closing * remote.car.def.mass * scalesFor(remote.id)[0];
         car.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
+        // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
+        // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
+        const mr = remote.car.def.mass * scalesFor(remote.id)[0], ml = car.vehicle.body.mass();
+        impulse = Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
         boostCooldown.set(remote.id, now + 300);
       }
       // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
