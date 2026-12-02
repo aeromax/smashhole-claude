@@ -1,0 +1,28 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { Server } from '@colyseus/core';
+import { WebSocketTransport } from '@colyseus/ws-transport';
+import { serverConfig } from '@smashhole/shared';
+import { MatchRoom } from './rooms/MatchRoom.ts';
+
+const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
+
+export function createServer() {
+  const server = new Server({
+    transport: new WebSocketTransport(),
+    greet: false,
+    express: (app) => {
+      app.get('/healthz', (_req, res) => {
+        res.json({ ok: true });
+      });
+      // Production: serve the built client from the same origin. In dev, Vite serves it.
+      if (existsSync(clientDist)) {
+        app.use(express.static(clientDist));
+        app.get('/r/:code', (_req, res) => res.sendFile(`${clientDist}/index.html`));
+      }
+    },
+  });
+  server.define(serverConfig.roomName, MatchRoom);
+  return server;
+}

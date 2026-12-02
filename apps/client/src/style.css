@@ -1,0 +1,6 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; }
+#scene { display: block; width: 100vw; height: 100vh; }
+#hud { position: fixed; top: 16px; left: 20px; color: #fff; text-shadow: 0 2px 6px #000a; pointer-events: none; }
+#hud h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; }
+#hud p { margin: 4px 0 0; font-size: 14px; opacity: 0.85; }

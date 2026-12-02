@@ -1,0 +1,5 @@
+{
+  "defaultPort": 2567,
+  "maxPlayers": 8,
+  "roomName": "match"
+}
