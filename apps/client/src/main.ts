@@ -17,7 +17,8 @@ import { FireWall } from './vfx/fireWall.ts';
 import { Debris } from './debris.ts';
 import { drawDamage } from './hud.ts';
 import { SnapshotBuffer } from './net/interp.ts';
-import { connect, fetchServerInfo, roomCodeFromUrl } from './net/session.ts';
+import { connect, fetchServerInfo, fetchVoiceToken, roomCodeFromUrl } from './net/session.ts';
+import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -61,6 +62,9 @@ let offlineRespawn = -1;
 let wreckSentFor = -1;
 let spectateIndex = 0;
 let killCamTarget: string | null = null;
+let voice: VoiceChat | undefined;
+let voiceView: ui.VoiceView | undefined;
+let micTesting = false;
 
 // room.state has no players until the first patch arrives after joining.
 const state = () => (room?.state as ui.MatchView | undefined)?.players ? (room!.state as ui.MatchView) : undefined;
@@ -117,11 +121,13 @@ async function join() {
     return;
   }
   let error: string | undefined;
+  let password: string;
   for (;;) {
     const code = roomCodeFromUrl();
-    const { nickname, password } = await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
+    const form = await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
+    password = form.password;
     try {
-      room = await connect(code, nickname, password);
+      room = await connect(code, form.nickname, form.password);
       break;
     } catch (e) {
       error = /password/i.test(String(e)) ? 'Wrong password.' : code ? `Couldn't join ${code}. Maybe it ended? Leave the code off to start a new room.` : String(e);
@@ -156,6 +162,19 @@ async function join() {
   room.onLeave(() => { status.textContent = `${map.name} · disconnected — reload to rejoin`; });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
   spawnLocal(myPlayer()!.life);
+  // Voice: token from our server, then LiveKit (the mic prompt appears here, as the spec's join flow says).
+  voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
+  if (info.voice) {
+    try {
+      const { token, url } = await fetchVoiceToken(room.roomId, me, password);
+      voice = new VoiceChat(audio);
+      await voice.connect(url, token);
+    } catch (e) {
+      voiceView.error = `Voice unavailable: ${e instanceof Error ? e.message : String(e)}`;
+      voice?.disconnect();
+      voice = undefined;
+    }
+  }
 }
 void join();
 
@@ -163,6 +182,19 @@ const lobby: ui.LobbyHandlers = {
   color: (c) => { localStorage.setItem('color', c); room?.send(MSG.setup, { color: c }); },
   ready: (r) => room?.send(MSG.setup, { ready: r }),
   start: (mode) => room?.send(MSG.host, { action: 'start', mode }),
+  mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
+  micMode: (m) => voice?.setMode(m),
+  micTest: (on) => { micTesting = on; voice?.micTest(on); },
+};
+
+const voiceWorld: VoiceWorld = {
+  positionOf: (id) => {
+    const c = remotes.get(id)?.car;
+    if (!c) return null;
+    return c.ragdoll?.airborne() ? new THREE.Vector3().copy(c.ragdoll.torso.translation()) : c.root.position;
+  },
+  radioOnly: (id) => { const p = state()?.players.get(id); return !!p && !p.alive; },
+  burning: (id) => { const c = remotes.get(id)?.car; return !!c && !c.wrecked && (100 * c.engine.health) / c.engine.maxHealth < D.engine.fireBelow; },
 };
 
 // ---- Fixed step -------------------------------------------------------------------------
@@ -355,11 +387,16 @@ renderer.setAnimationLoop((now) => {
           : car.fuse !== null ? `ENGINE FUSE ${car.fuse.toFixed(1)}s`
             : scaleWarning(st, car) ?? (car.vehicle.canReset ? 'Stuck? Hold R to flip back over' : '');
   if (car) drawDamage($<HTMLCanvasElement>('#damage'), car);
+  if (voice) {
+    voice.update(raw.pushToTalk, raw.radio, !!car?.wrecked || mine?.alive === false, voiceWorld);
+    voiceView = { enabled: true, error: '', mode: voice.mode, muted: voice.muted, speaking: voice.speaking, testing: micTesting, level: voice.micLevel };
+  }
   if (st && room) {
-    ui.renderLobby(st, me, room.roomId, lobby);
+    ui.renderLobby(st, me, room.roomId, lobby, voiceView);
     ui.renderModeBar(st);
     ui.renderResults(st, me);
-    ui.renderScoreboard(st, me, raw.scoreboard);
+    ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
+    ui.renderTalking(st, me, voiceView);
   }
   if (debug) {
     $('#debug').textContent = [
@@ -384,6 +421,6 @@ function scaleWarning(st: ui.MatchView | undefined, c: Car) {
 // Dev/test hook: lets Playwright read live telemetry.
 if (import.meta.env.DEV) {
   Object.assign(window, { __smashhole: {
-    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, remotes, audio, effects, world, fps: () => fps,
+    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, remotes, audio, effects, world, fps: () => fps,
   } });
 }

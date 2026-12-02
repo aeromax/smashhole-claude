@@ -9,12 +9,13 @@ import modesJson from '../../../content/config/modes.json' with { type: 'json' }
 import netJson from '../../../content/config/net.json' with { type: 'json' };
 import killfeedJson from '../../../content/packs/killfeed.json' with { type: 'json' };
 import tauntsJson from '../../../content/packs/taunts.json' with { type: 'json' };
+import voiceJson from '../../../content/config/voice.json' with { type: 'json' };
 import audioJson from '../../../content/config/audio.json' with { type: 'json' };
 import sedanJson from '../../../content/cars/placeholder-sedan/car.json' with { type: 'json' };
 import thePitJson from '../../../content/maps/the-pit/map.json' with { type: 'json' };
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  AudioConfigSchema, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  AudioConfigSchema, VoiceConfigSchema, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -29,6 +30,7 @@ export const damageConfig = parseConfig('damage.json', DamageConfigSchema, damag
 export const graphicsConfig = parseConfig('graphics.json', GraphicsConfigSchema, graphicsJson);
 export const modesConfig = parseConfig('modes.json', ModesConfigSchema, modesJson);
 export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);
+export const voiceConfig = parseConfig('voice.json', VoiceConfigSchema, voiceJson);
 export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJson);
 
 // ponytail: content is bundled statically for now; the server-side content manifest lands with M4/M7.

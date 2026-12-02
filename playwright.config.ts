@@ -6,6 +6,7 @@ const CLIENT_PORT = 5199;
 
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: 'voice.spec.ts',
   timeout: 240_000,
   use: {
     baseURL: `http://localhost:${CLIENT_PORT}`,

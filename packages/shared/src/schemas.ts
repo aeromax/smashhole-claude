@@ -44,12 +44,13 @@ export const ControlsConfigSchema = z.object({
   keys: z.object({
     throttle: keyList, brake: keyList, left: keyList, right: keyList, handbrake: keyList,
     reset: keyList, camera: keyList, lookBack: keyList, horn: keyList, debug: keyList,
-    scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList,
+    scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList, pushToTalk: keyList, radio: keyList,
   }),
   gamepad: z.object({
     deadzone: z.number().min(0).max(0.9),
     throttle: z.number().int(), brake: z.number().int(), handbrake: z.number().int(), reset: z.number().int(),
     camera: z.number().int(), lookBack: z.number().int(), horn: z.number().int(),
+    pushToTalk: z.number().int(), radio: z.number().int(), scoreboard: z.number().int(),
   }),
 });
 
@@ -120,6 +121,16 @@ export const NetConfigSchema = z.object({
 });
 export type ModesConfig = z.infer<typeof ModesConfigSchema>;
 export type NetConfig = z.infer<typeof NetConfigSchema>;
+
+export const VoiceConfigSchema = z.object({
+  fullVolumeMeters: positive,
+  silentMeters: positive,
+  tokenTtl: z.string(),
+  radio: z.object({ lowHz: positive, highHz: positive, drive: positive, gain: positive, clickMs: positive }),
+  crackle: z.object({ drive: positive, noise: z.number().min(0) }),
+  defaultMode: z.enum(['open', 'ptt']),
+});
+export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 
 export const RatingSchema = z.enum(['mild', 'crude', 'filthy']);
 export const LineSchema = z.object({ text: z.string().min(1), rating: RatingSchema });

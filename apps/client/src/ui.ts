@@ -38,9 +38,13 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   });
 }
 
-export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: 'free-roam' | 'derby'): void }
+export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: 'free-roam' | 'derby'): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
+const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
+const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
+  : `<button class="ghost mini" data-mute="${esc(id)}" aria-pressed="${v.muted.has(id)}">${v.muted.has(id) ? 'Unmute' : 'Mute'}</button>`);
 
-export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers) {
+export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, v?: VoiceView) {
   const el = $('#lobby');
   el.hidden = st.phase !== 'lobby';
   if (el.hidden) return;
@@ -51,7 +55,12 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
     <h3>Drivers (${st.players.size}/8)</h3>
     <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
-      ${id === st.hostId ? '<span class="tag">host</span>' : ''}${p.ready ? '<span class="tag ok">ready</span>' : ''}</li>`).join('')}</ul>
+      ${id === st.hostId ? '<span class="tag">host</span>' : ''}${p.ready ? '<span class="tag ok">ready</span>' : ''}${voiceIcon(v, id)}${muteBtn(v, id, me)}</li>`).join('')}</ul>
+    <h3>Voice</h3>
+    ${!v ? '<p style="margin:0;opacity:.7">Connecting voice…</p>' : !v.enabled ? `<p style="margin:0;opacity:.7">${esc(v.error || 'Voice is off on this server.')}</p>` : `
+      <div class="row"><button class="${v.mode === 'open' ? '' : 'ghost'}" data-mic="open">Open mic</button><button class="${v.mode === 'ptt' ? '' : 'ghost'}" data-mic="ptt">Push to talk (V)</button></div>
+      <div class="row"><button class="ghost" data-act="mictest">${v.testing ? 'Stop mic test' : 'Mic test'}</button><meter id="miclevel" min="0" max="0.3" value="0" aria-label="Mic level" ${v.testing ? '' : 'hidden'}></meter></div>
+      <p style="margin:0;opacity:.7;font-size:12px">Hold <kbd>T</kbd> for team radio. Nearby drivers hear you in 3D.</p>`}
     <h3>Paint</h3>
     <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
@@ -59,10 +68,15 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
       <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}`;
   // Called every frame: only touch the DOM when something changed, so buttons stay put for hover, focus and clicks.
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  const meter = el.querySelector<HTMLMeterElement>('#miclevel');
+  if (meter && v) meter.value = v.level;
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
     if (t.dataset.color) h.color(t.dataset.color);
+    else if (t.dataset.mute) h.mute(t.dataset.mute);
+    else if (t.dataset.mic) h.micMode(t.dataset.mic as 'open' | 'ptt');
+    else if (t.dataset.act === 'mictest') h.micTest(!v?.testing);
     else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
     else if (t.dataset.act === 'start') h.start(($<HTMLSelectElement>('#lobby select').value as 'derby'));
     else if (t.dataset.act === 'copy') {
@@ -102,10 +116,10 @@ export function banner(text: string, ms = 2500) {
   if (text && ms > 0) bannerTimer = window.setTimeout(() => { el.hidden = true; }, ms);
 }
 
-function table(st: MatchView, me: string) {
+function table(st: MatchView, me: string, v?: VoiceView) {
   return `<table><thead><tr><th>Driver</th><th class="n">Score</th><th class="n">Wrecks</th><th class="n">Deaths</th></tr></thead><tbody>
-    ${sorted(st).map(([id, p]) => `<tr class="${id === me ? 'me' : ''}"><td><span class="dot" style="display:inline-block;background:${esc(p.color)}"></span> ${esc(p.nickname)}</td>
-      <td class="n">${p.score}</td><td class="n">${p.wrecks}</td><td class="n">${p.deaths}</td></tr>`).join('')}</tbody></table>`;
+    ${sorted(st).map(([id, p]) => `<tr class="${id === me ? 'me' : ''}"><td><span class="dot" style="display:inline-block;background:${esc(p.color)}"></span> ${esc(p.nickname)}
+      ${voiceIcon(v, id)} ${muteBtn(v, id, me)}</td><td class="n">${p.score}</td><td class="n">${p.wrecks}</td><td class="n">${p.deaths}</td></tr>`).join('')}</tbody></table>`;
 }
 
 export function renderResults(st: MatchView, me: string) {
@@ -117,8 +131,15 @@ export function renderResults(st: MatchView, me: string) {
     <p style="opacity:.7;margin:12px 0 0">Back to the lobby in ${Math.ceil(st.timeLeft)}s${winId === me ? ' — try not to let it go to your head' : ''}.</p>`);
 }
 
-export function renderScoreboard(st: MatchView, me: string, open: boolean) {
+export function renderScoreboard(st: MatchView, me: string, open: boolean, v?: VoiceView, onMute?: (id: string) => void) {
   const el = $('#scoreboard');
   el.hidden = !open || st.phase === 'results';
-  if (!el.hidden) setHtml(el, `<h2>Scores</h2>${table(st, me)}`);
+  if (!el.hidden) setHtml(el, `<h2>Scores</h2>${table(st, me, v)}`);
+  el.onclick = (e) => { const id = (e.target as HTMLElement).closest('button')?.dataset.mute; if (id) onMute?.(id); };
+}
+
+/** Who's talking right now (HUD, top-left under the title). */
+export function renderTalking(st: MatchView, me: string, v?: VoiceView) {
+  const names = v?.enabled ? [...v.speaking].map((id) => (id === me ? 'You' : st.players.get(id)?.nickname)).filter(Boolean) as string[] : [];
+  setHtml($('#talking'), names.map((n) => `<li>🎙 ${esc(n)}</li>`).join(''));
 }

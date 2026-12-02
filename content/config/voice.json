@@ -1,0 +1,8 @@
+{
+  "fullVolumeMeters": 15,
+  "silentMeters": 120,
+  "tokenTtl": "6h",
+  "radio": { "lowHz": 400, "highHz": 2800, "drive": 4, "gain": 1.4, "clickMs": 40 },
+  "crackle": { "drive": 9, "noise": 0.06 },
+  "defaultMode": "open"
+}

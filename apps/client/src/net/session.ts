@@ -11,10 +11,10 @@ export function roomCodeFromUrl() {
 }
 
 /** null = server unreachable. */
-export async function fetchServerInfo(): Promise<{ passwordRequired: boolean } | null> {
+export async function fetchServerInfo(): Promise<{ passwordRequired: boolean; voice: boolean } | null> {
   try {
     const r = await fetch(`${endpoint}/api/config`);
-    return r.ok ? ((await r.json()) as { passwordRequired: boolean }) : null;
+    return r.ok ? ((await r.json()) as { passwordRequired: boolean; voice: boolean }) : null;
   } catch { return null; }
 }
 
@@ -24,4 +24,11 @@ export async function connect(code: string | undefined, nickname: string, passwo
   const room = code ? await client.joinById(code, opts) : await client.create(serverConfig.roomName, opts);
   if (!code) history.replaceState(null, '', `/r/${room.roomId}`);
   return room;
+}
+
+export async function fetchVoiceToken(roomCode: string, sessionId: string, password: string) {
+  const r = await fetch(`${endpoint}/api/voice-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomCode, sessionId, password }) });
+  const json = (await r.json()) as { token?: string; url?: string; error?: string };
+  if (!r.ok || !json.token || !json.url) throw new Error(json.error ?? `voice token ${r.status}`);
+  return { token: json.token, url: json.url };
 }

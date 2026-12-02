@@ -16,6 +16,7 @@
     "@colyseus/schema": "^5.0.52",
     "@colyseus/ws-transport": "^0.18.5",
     "@smashhole/shared": "workspace:*",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "livekit-server-sdk": "2.20.1"
   }
 }
