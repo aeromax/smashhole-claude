@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  LOBBY_MAP, MSG, cars, damageConfig as D, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine,
+  DEFAULT_CAR, LOBBY_MAP, MSG, cars, damageConfig as D, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine,
   type GameEvent, type ImpactEvent, type MapDef, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
@@ -22,6 +22,8 @@ import { SnapshotBuffer } from './net/interp.ts';
 import { connect, fetchServerInfo, fetchVoiceToken, roomCodeFromUrl } from './net/session.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
+import { loadGarage } from './carAsset.ts';
+import { endpoint } from './net/session.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -29,7 +31,6 @@ $('#title').textContent = names.name;
 const status = $('#status');
 
 let map: MapDef = maps[LOBBY_MAP]!;
-const carDef = cars['placeholder-sedan'];
 
 // ---- World ------------------------------------------------------------------------------
 const renderer = createRenderer($<HTMLCanvasElement>('#scene'));
@@ -37,7 +38,10 @@ renderer.info.autoReset = false; // the composer renders several passes per fram
 const arena = createScene(renderer);
 const cam = new CarCamera();
 const composer = createPost(renderer, arena.scene, cam.camera, arena.sun);
-const R = await initRapier();
+const [R, garage] = await Promise.all([initRapier(), loadGarage(endpoint)]);
+/** A player's car from the garage: their pick, else the default, else the bundled placeholder. */
+const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? '') ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
+const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
 const world = createWorld(R, physicsConfig);
 const audio = new GameAudio();
 const effects = new Effects(arena.scene);
@@ -141,7 +145,8 @@ const remoteByChassis = (c: { parent(): { handle: number } | null } | null) => {
 function spawnLocal(life: number) {
   if (car) { if (car.wrecked) husks.push(car); else car.dispose(); }
   const p = myPlayer();
-  car = new Car(ctx, carDef, spawnFor(p?.slot ?? 0), { id: me, life, color: p?.color });
+  const pick = carFor(me);
+  car = new Car(ctx, pick.def, spawnFor(p?.slot ?? 0), { id: me, life, color: p?.color, asset: pick.asset });
   wreckSentFor = -1;
 }
 
@@ -216,7 +221,8 @@ async function join() {
     r.buffer.push(s, performance.now());
     if (!r.car) {
       const p = state()?.players.get(id);
-      r.car = new Car(ctx, carDef, { position: s.pos, yaw: 0 }, { id, life: s.life, remote: true, color: p?.color });
+      const pick = carFor(id);
+      r.car = new Car(ctx, pick.def, { position: s.pos, yaw: 0 }, { id, life: s.life, remote: true, color: p?.color, asset: pick.asset });
       for (const ev of r.pending.filter((e) => e.life === s.life)) r.car.applyImpact(ev);
       r.pending = r.pending.filter((e) => e.life > s.life);
     }
@@ -250,6 +256,7 @@ void join();
 
 const lobby: ui.LobbyHandlers = {
   color: (c) => { localStorage.setItem('color', c); room?.send(MSG.setup, { color: c }); },
+  car: (id) => { localStorage.setItem('car', id); room?.send(MSG.setup, { car: id }); },
   ready: (r) => room?.send(MSG.setup, { ready: r }),
   start: (mode) => room?.send(MSG.host, { action: 'start', mode }),
   mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
@@ -305,7 +312,7 @@ function step(input: FrameInput) {
       const away = new THREE.Vector3().copy(car.vehicle.body.translation()).sub(remote.car.vehicle.body.translation()).setY(0).normalize();
       const closing = rv[0] * away.x + rv[2] * away.z;
       if (now > cd && closing > 1) {
-        const k = netConfig.remoteHitBoost * closing * carDef.mass * scalesFor(remote.id)[0];
+        const k = netConfig.remoteHitBoost * closing * remote.car.def.mass * scalesFor(remote.id)[0];
         car.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
         boostCooldown.set(remote.id, now + 300);
       }
@@ -445,7 +452,7 @@ renderer.setAnimationLoop((now) => {
     const focus = target.root;
     arena.sun.target.position.copy(focus.position);
     arena.sun.position.copy(focus.position).add(new THREE.Vector3(-60, 95, -70));
-    cam.update(realDt, focus, target === car && !car.wrecked ? car.vehicle.speed : 0, input.lookBack, effects.shake);
+    cam.update(realDt, focus, target === car && !car.wrecked ? car.vehicle.speed : 0, input.lookBack, effects.shake, target.size);
   } else {
     orbit += realDt * 0.08; // waiting to join: slow orbit of the bowl
     cam.camera.position.set(Math.cos(orbit) * 70, 26, Math.sin(orbit) * 50);
@@ -468,7 +475,7 @@ renderer.setAnimationLoop((now) => {
   const speed = car?.vehicle.speed ?? 0;
   $('#speed').textContent = String(Math.round(Math.abs(speed) * 3.6));
   $('#gear').textContent = car?.vehicle.reversing ? 'R' : String((car?.vehicle.gear ?? 0) + 1);
-  $('#rpm-fill').style.width = `${((car?.vehicle.rpm ?? 0) / carDef.redlineRpm) * 100}%`;
+  $('#rpm-fill').style.width = `${((car?.vehicle.rpm ?? 0) / (car?.def.redlineRpm ?? 1)) * 100}%`;
   $('#hint').textContent = !car ? ''
     : st?.phase === 'countdown' ? String(Math.ceil(st.timeLeft) || 'GO')
       : out ? `Spectating${living.length > 1 ? ' · ←/→ to switch' : ''}`
@@ -481,7 +488,7 @@ renderer.setAnimationLoop((now) => {
     voiceView = { enabled: true, error: '', mode: voice.mode, muted: voice.muted, speaking: voice.speaking, testing: micTesting, level: voice.micLevel };
   }
   if (st && room) {
-    ui.renderLobby(st, me, room.roomId, lobby, voiceView);
+    ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView);
     ui.renderModeBar(st, me);
     ui.renderResults(st, me);
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);

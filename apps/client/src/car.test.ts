@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { cars, maps, physicsConfig } from '@smashhole/shared';
+import { readFileSync } from 'node:fs';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { cars, maps, physicsConfig, type CarDef } from '@smashhole/shared';
+import { assetFromScene, type CarAsset } from './carAsset.ts';
+import { SAG, autoOrient, autoSplit, autoTag, buildCar, defaultSettings, importScene } from './admin/prep.ts';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { NO_INPUT } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
@@ -14,15 +18,26 @@ const stubEffects = { emitter: () => ({ emitter: new THREE.Object3D(), rate: { v
 const stubAudio = new Proxy({}, { get: () => noop }) as unknown as GameAudio;
 
 let R: Rapier;
-beforeAll(async () => { R = await initRapier(); });
+let prepped: { def: CarDef; asset: CarAsset };
+beforeAll(async () => {
+  R = await initRapier();
+  // A car straight out of the Car Prep pipeline, from a single-mesh source model.
+  const buf = readFileSync(new URL('../../../content/sources/sedan.glb', import.meta.url));
+  const m = importScene((await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '')).scene);
+  autoOrient(m, 4.7); autoSplit(m); autoTag(m);
+  const { def, scene } = buildCar(m, { ...defaultSettings(m), id: 'sedan' });
+  prepped = { def, asset: assetFromScene(scene, def) };
+});
 const dt = 1 / physicsConfig.fixedHz;
 
-function setup() {
+function setup(which: 'placeholder' | 'prepped' = 'placeholder') {
   const world = createWorld(R, physicsConfig);
   buildMapPhysics(R, world, maps['the-pit']!);
   const scene = new THREE.Scene();
   const ctx: GameCtx = { R, world, scene, effects: stubEffects, audio: stubAudio, debris: new Debris(world, scene) };
-  const car = new Car(ctx, cars['placeholder-sedan'], { position: [-20, 0.8, 15], yaw: 0 });
+  const car = which === 'prepped'
+    ? new Car(ctx, prepped.def, { position: [-20, 0.8, 15], yaw: 0 }, { asset: prepped.asset })
+    : new Car(ctx, cars['placeholder-sedan'], { position: [-20, 0.8, 15], yaw: 0 });
   const queue = new R.EventQueue(true);
   /** Launch into the north wall at `kph` and feed the biggest contact through the real impact path. */
   const ram = (kph: number) => {
@@ -47,12 +62,12 @@ function setup() {
       car.update(dt, 1, false);
     }
   };
-  return { car, ram };
+  return { car, ram, world, queue };
 }
 
-describe('car damage (M3 acceptance)', () => {
+describe.each(['placeholder', 'prepped'] as const)('car damage (M3 acceptance), %s car', (which) => {
   it('a 50 km/h wall hit visibly crumples the front', () => {
-    const { car, ram } = setup();
+    const { car, ram } = setup(which);
     ram(50);
     const front = car.view.parts.get('body_front')!;
     const pos = front.mesh.geometry.attributes.position!.array as Float32Array;
@@ -64,7 +79,7 @@ describe('car damage (M3 acceptance)', () => {
   });
 
   it('repeated hits detach the hood and a wheel, then the dead engine explodes after its fuse', () => {
-    const { car, ram } = setup();
+    const { car, ram } = setup(which);
     let hits = 0;
     while (!(car.states.get('hood')!.gone && [...car.states.values()].some((s) => s.type === 'wheel' && s.gone)) && hits < 8) { ram(60); hits++; }
     expect(car.states.get('hood')!.gone).toBe(true);
@@ -73,5 +88,21 @@ describe('car damage (M3 acceptance)', () => {
     expect(car.fuse !== null || car.wrecked).toBe(true);
     for (let t = 0; t < 3.2 && !car.wrecked; t += dt) car.update(dt, 1, false);
     expect(car.wrecked).toBe(true);
+  }, 30_000); // up to a dozen full-physics rams
+});
+
+describe('Car Prep car on its wheels', () => {
+  it('settles with the model wheels where the physics wheels are, and drives forward', () => {
+    const { car, world, queue } = setup('prepped');
+    for (let i = 0; i < 120; i++) { car.vehicle.step(NO_INPUT, dt); world.step(queue); car.snapshot(); }
+    car.update(dt, 1, false);
+    expect(car.vehicle.wheelsOnGround).toBe(4);
+    prepped.def.wheels.forEach((w, i) => {
+      const visual = w.position[1] - car.vehicle.controller.wheelSuspensionLength(i)!;
+      expect(Math.abs(visual - (w.position[1] - prepped.def.suspension.restLength * SAG))).toBeLessThan(0.04);
+    });
+    const z0 = car.vehicle.body.translation().z;
+    for (let i = 0; i < 120; i++) { car.vehicle.step({ ...NO_INPUT, throttle: 1 }, dt); world.step(queue); }
+    expect(car.vehicle.body.translation().z - z0).toBeGreaterThan(3);
   });
 });

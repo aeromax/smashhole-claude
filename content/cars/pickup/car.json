@@ -1,0 +1,474 @@
+{
+  "id": "pickup",
+  "name": "Dually Dumbass",
+  "blurb": "Bed full of empties and bad decisions.",
+  "rating": "crude",
+  "mass": 2100,
+  "centerOfMass": [
+    0,
+    -0.3,
+    0
+  ],
+  "drivetrain": "RWD",
+  "torqueCurve": [
+    [
+      700,
+      420
+    ],
+    [
+      1800,
+      620
+    ],
+    [
+      3000,
+      600
+    ],
+    [
+      4200,
+      450
+    ]
+  ],
+  "idleRpm": 700,
+  "redlineRpm": 4300,
+  "gears": [
+    4.2,
+    2.6,
+    1.6,
+    1.15,
+    0.9
+  ],
+  "reverseRatio": 4,
+  "finalDrive": 4.3,
+  "shiftUpRpm": 3900,
+  "shiftDownRpm": 1600,
+  "efficiency": 0.8,
+  "brakeForce": 60.57692307692308,
+  "maxSteerDeg": 32,
+  "topSpeedKph": 165,
+  "toughness": 1.5,
+  "horn": "default",
+  "paintColor": "#3a6b3a",
+  "model": "car.glb",
+  "paintMaterial": "Body_Paint",
+  "parts": [
+    {
+      "id": "body_front",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_front"
+    },
+    {
+      "id": "body_left",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_left"
+    },
+    {
+      "id": "body_rear",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_rear"
+    },
+    {
+      "id": "body_right",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "body_right"
+    },
+    {
+      "id": "bumper_F",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "node": "bumper_F"
+    },
+    {
+      "id": "bumper_R",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "node": "bumper_R"
+    },
+    {
+      "id": "door_FL",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_FL"
+    },
+    {
+      "id": "door_FR",
+      "type": "door",
+      "maxCrush": 0.25,
+      "hinge": "front",
+      "node": "door_FR"
+    },
+    {
+      "id": "glass_front",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_front"
+    },
+    {
+      "id": "glass_left",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_left"
+    },
+    {
+      "id": "glass_rear",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_rear"
+    },
+    {
+      "id": "glass_right",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "node": "glass_right"
+    },
+    {
+      "id": "hood",
+      "type": "hood",
+      "maxCrush": 0.3,
+      "hinge": "rear",
+      "node": "hood"
+    },
+    {
+      "id": "light_FL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_FL"
+    },
+    {
+      "id": "light_FR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_FR"
+    },
+    {
+      "id": "light_RL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_RL"
+    },
+    {
+      "id": "light_RR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "node": "light_RR"
+    },
+    {
+      "id": "roof",
+      "type": "body",
+      "maxCrush": 0.4,
+      "node": "roof"
+    },
+    {
+      "id": "engine",
+      "type": "engine",
+      "maxCrush": 0,
+      "zone": {
+        "center": [
+          0,
+          0,
+          1.73
+        ],
+        "radius": 0.6
+      }
+    }
+  ],
+  "colliders": [
+    {
+      "type": "hull",
+      "points": [
+        -0.924,
+        -0.311,
+        -2.7,
+        -0.879,
+        -0.252,
+        -1.334,
+        -0.924,
+        -0.101,
+        -2.7,
+        -0.906,
+        0.595,
+        -1.274,
+        -0.878,
+        0.595,
+        -2.566,
+        -0.906,
+        0.595,
+        -2.528,
+        0,
+        -0.328,
+        -1.334,
+        0.924,
+        -0.311,
+        -2.7,
+        0.879,
+        -0.252,
+        -1.334,
+        0.906,
+        0.29,
+        -1.274,
+        0.878,
+        0.595,
+        -2.566,
+        0.906,
+        0.595,
+        -2.528,
+        0.906,
+        0.595,
+        -1.274
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.878,
+        -0.252,
+        -1.437,
+        -0.959,
+        -0.201,
+        -0.224,
+        -0.959,
+        -0.201,
+        0.076,
+        -0.911,
+        -0.03,
+        -1.437,
+        -0.959,
+        0.266,
+        -0.224,
+        -0.959,
+        0.266,
+        0.076,
+        -0.906,
+        0.595,
+        -1.379,
+        -0.89,
+        0.922,
+        -0.207,
+        -0.89,
+        0.922,
+        0.089,
+        0,
+        -0.327,
+        -1.437,
+        0,
+        -0.336,
+        0.012,
+        0.911,
+        -0.03,
+        -1.437,
+        0,
+        1.044,
+        -0.239,
+        0,
+        1.044,
+        0.076,
+        0.878,
+        -0.252,
+        -1.437,
+        0.959,
+        -0.201,
+        -0.224,
+        0.959,
+        -0.201,
+        0.076,
+        0.906,
+        0.595,
+        -1.379,
+        0.89,
+        0.922,
+        -0.207,
+        0.89,
+        0.922,
+        0.089
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.883,
+        -0.257,
+        -0.091,
+        -0.959,
+        -0.201,
+        -0.024,
+        -0.889,
+        -0.262,
+        1.358,
+        -0.916,
+        -0.025,
+        -0.091,
+        -0.959,
+        0.266,
+        -0.024,
+        -0.922,
+        -0.019,
+        1.358,
+        -0.89,
+        0.922,
+        -0.01,
+        -0.833,
+        0.347,
+        1.431,
+        0,
+        -0.335,
+        -0.091,
+        0,
+        -0.344,
+        1.358,
+        0.916,
+        -0.025,
+        -0.091,
+        0,
+        1.044,
+        -0.029,
+        -0.687,
+        1.008,
+        0.868,
+        0.883,
+        -0.257,
+        -0.091,
+        0.959,
+        -0.201,
+        -0.024,
+        0.889,
+        -0.262,
+        1.358,
+        0.922,
+        -0.019,
+        1.358,
+        0.89,
+        0.922,
+        -0.01,
+        0.833,
+        0.347,
+        1.431
+      ]
+    },
+    {
+      "type": "hull",
+      "points": [
+        -0.888,
+        -0.261,
+        1.254,
+        -0.905,
+        -0.283,
+        2.566,
+        -0.905,
+        -0.283,
+        2.7,
+        -0.921,
+        -0.019,
+        1.254,
+        -0.925,
+        -0.015,
+        2.29,
+        -0.905,
+        -0.073,
+        2.7,
+        -0.852,
+        0.405,
+        1.288,
+        -0.833,
+        0.347,
+        2.528,
+        0,
+        -0.343,
+        1.254,
+        0,
+        -0.349,
+        2.29,
+        0.921,
+        -0.019,
+        1.254,
+        -0.687,
+        0.451,
+        1.284,
+        -0.687,
+        0.463,
+        1.299,
+        0.888,
+        -0.261,
+        1.254,
+        0.905,
+        -0.283,
+        2.566,
+        0.905,
+        -0.283,
+        2.7,
+        0.925,
+        -0.015,
+        2.29,
+        0.852,
+        0.405,
+        1.288,
+        0.833,
+        0.347,
+        2.528
+      ]
+    }
+  ],
+  "suspension": {
+    "restLength": 0.42,
+    "maxTravel": 0.3,
+    "stiffness": 34,
+    "compression": 2.6,
+    "relaxation": 3.4,
+    "maxForce": 64615.38461538462,
+    "frictionSlip": 2.2,
+    "sideFrictionStiffness": 1
+  },
+  "wheels": [
+    {
+      "part": "wheel_FR",
+      "position": [
+        -0.804,
+        -0.053,
+        1.67
+      ],
+      "radius": 0.382,
+      "node": "wheel_FR",
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_FL",
+      "position": [
+        0.804,
+        -0.053,
+        1.67
+      ],
+      "radius": 0.382,
+      "node": "wheel_FL",
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_RR",
+      "position": [
+        -0.804,
+        -0.053,
+        -1.622
+      ],
+      "radius": 0.382,
+      "node": "wheel_RR",
+      "steer": false,
+      "drive": true
+    },
+    {
+      "part": "wheel_RL",
+      "position": [
+        0.804,
+        -0.053,
+        -1.622
+      ],
+      "radius": 0.382,
+      "node": "wheel_RL",
+      "steer": false,
+      "drive": true
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
 import { MSG, encodeSnapshot, modesConfig, serverConfig, type GameEvent, type Vec3 } from '@smashhole/shared';
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { createServer } from './app.ts';
 
 const port = 34567;
@@ -163,6 +168,66 @@ describe('voice token', () => {
       await a.leave(); await b.leave();
     } finally {
       delete process.env.LIVEKIT_URL; delete process.env.LIVEKIT_API_KEY; delete process.env.LIVEKIT_API_SECRET;
+    }
+  });
+});
+
+describe('garage and Car Prep publishing', () => {
+  it('lists the shipped cars, each with its model', async () => {
+    const list = await (await fetch(`${url}/api/cars`)).json() as { def: { id: string; model?: string } }[];
+    const ids = list.map((c) => c.def.id);
+    for (const id of ['shitbox', 'sedan', 'muscle', 'pickup', 'garbage-truck', 'hearse']) {
+      expect(ids).toContain(id);
+      expect((await fetch(`${url}/content/cars/${id}/car.glb`)).status).toBe(200);
+    }
+    expect((await fetch(`${url}/content/cars/..%2F..%2Fpackage.json/car.glb`)).status).toBe(404);
+  });
+
+  it('players pick a garage car in the lobby; unknown ids are ignored; a change respawns', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, { nickname: 'Garage', car: 'muscle' });
+    await until(() => a.state.players?.get(a.sessionId)?.car === 'muscle');
+    const life = a.state.players.get(a.sessionId)!.life;
+    a.send(MSG.setup, { car: 'no-such-car' });
+    a.send(MSG.setup, { car: 'hearse' });
+    await until(() => a.state.players?.get(a.sessionId)?.car === 'hearse');
+    expect(a.state.players.get(a.sessionId)!.life).toBe(life + 1);
+    await a.leave();
+  });
+
+  it('admin API: off without ADMIN_PASSWORD, refuses a wrong one, publishes a model carrying its car.json', async () => {
+    const post = (body: Uint8Array | undefined, pw?: string) => fetch(`${url}/api/admin/cars`, {
+      method: 'POST', body: body as BodyInit | undefined, headers: { 'Content-Type': 'model/gltf-binary', ...(pw ? { Authorization: `Bearer ${pw}` } : {}) },
+    });
+    delete process.env.ADMIN_PASSWORD;
+    expect((await post(new Uint8Array(4), 'x')).status).toBe(503);
+    process.env.ADMIN_PASSWORD = 'pit-boss';
+    process.env.CARS_DIR = mkdtempSync(`${tmpdir()}/cars-`);
+    try {
+      expect((await post(new Uint8Array(4), 'wrong')).status).toBe(401);
+      // A Car Prep-style upload: the shipped shitbox model with its car.json in the scene extras, under a new id.
+      await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready]);
+      const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+      const root = new URL('../../../content/cars/shitbox/', import.meta.url);
+      const doc = await io.read(new URL('car.glb', root).pathname);
+      const def = { ...JSON.parse(readFileSync(new URL('car.json', root), 'utf8')), id: 'roundtrip' };
+      doc.getRoot().listScenes()[0]!.setExtras({ smashhole: def });
+      const res = await post(await io.writeBinary(doc), 'pit-boss');
+      expect(res.status).toBe(200);
+      expect(existsSync(`${process.env.CARS_DIR}/roundtrip/car.glb`)).toBe(true);
+      const list = await (await fetch(`${url}/api/cars`)).json() as { def: { id: string } }[];
+      expect(list.map((c) => c.def.id)).toContain('roundtrip');
+      // A car.json naming a node the model doesn't have is refused.
+      doc.getRoot().listScenes()[0]!.setExtras({ smashhole: { ...def, id: 'broken', parts: [...def.parts, { id: 'x', type: 'hood', node: 'nope', maxCrush: 0.2 }] } });
+      const bad = await post(await io.writeBinary(doc), 'pit-boss');
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toContain('nope');
+      // Past 20 wrong passwords in the window, admin stops checking passwords at all.
+      const guesses = await Promise.all(Array.from({ length: 20 }, () => post(undefined, 'guess')));
+      expect(guesses.filter((r) => r.status === 401).length).toBeGreaterThanOrEqual(17); // 3 already spent above
+      expect((await post(undefined, 'pit-boss')).status).toBe(429);
+    } finally {
+      delete process.env.ADMIN_PASSWORD;
+      delete process.env.CARS_DIR;
     }
   });
 });

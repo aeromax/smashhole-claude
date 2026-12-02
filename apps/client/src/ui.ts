@@ -2,7 +2,7 @@ import { MODES, modesConfig, names, type ModeId } from '@smashhole/shared';
 
 // Plain-DOM screens. Every player-supplied string goes through esc().
 
-export interface PlayerView { nickname: string; color: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string }
+export interface PlayerView { nickname: string; color: string; car: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string }
 export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string;
   mapId: string; holderId: string; objOnGround: boolean; objX: number; objZ: number; immune: number; fuse: number; ringsLeft: number; objTimer: number }
 
@@ -40,13 +40,15 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   });
 }
 
-export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: ModeId): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface LobbyHandlers { color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
 export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
 const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
 const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
   : `<button class="ghost mini" data-mute="${esc(id)}" aria-pressed="${v.muted.has(id)}">${v.muted.has(id) ? 'Unmute' : 'Mute'}</button>`);
 
-export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, v?: VoiceView) {
+export interface GarageEntry { id: string; name: string; blurb: string }
+
+export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, garage: GarageEntry[], v?: VoiceView) {
   const el = $('#lobby');
   el.hidden = st.phase !== 'lobby';
   if (el.hidden) return;
@@ -63,6 +65,9 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
       <div class="row"><button class="${v.mode === 'open' ? '' : 'ghost'}" data-mic="open">Open mic</button><button class="${v.mode === 'ptt' ? '' : 'ghost'}" data-mic="ptt">Push to talk (V)</button></div>
       <div class="row"><button class="ghost" data-act="mictest">${v.testing ? 'Stop mic test' : 'Mic test'}</button><meter id="miclevel" min="0" max="0.3" value="0" aria-label="Mic level" ${v.testing ? '' : 'hidden'}></meter></div>
       <p style="margin:0;opacity:.7;font-size:12px">Hold <kbd>T</kbd> for team radio. Nearby drivers hear you in 3D.</p>`}
+    <h3>Garage</h3>
+    <select data-act="car" aria-label="Car">${garage.map((c) => `<option value="${esc(c.id)}"${mine?.car === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+    <p style="margin:0;opacity:.7;font-size:12px">${esc(garage.find((c) => c.id === mine?.car)?.blurb ?? '')}</p>
     <h3>Paint</h3>
     <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
@@ -72,6 +77,10 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   const meter = el.querySelector<HTMLMeterElement>('#miclevel');
   if (meter && v) meter.value = v.level;
+  el.onchange = (e) => {
+    const t = e.target as HTMLSelectElement;
+    if (t.dataset.act === 'car') { h.car(t.value); t.blur(); }
+  };
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
@@ -80,7 +89,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     else if (t.dataset.mic) h.micMode(t.dataset.mic as 'open' | 'ptt');
     else if (t.dataset.act === 'mictest') h.micTest(!v?.testing);
     else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
-    else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select').value as ModeId);
+    else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select[data-act=mode]').value as ModeId);
     else if (t.dataset.act === 'copy') {
       void navigator.clipboard?.writeText(link);
       t.textContent = 'Copied!';

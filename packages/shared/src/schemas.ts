@@ -201,23 +201,32 @@ export const CarDefSchema = z.object({
   toughness: positive,
   horn: z.string(),
   paintColor: z.string(),
-  // Placeholder geometry until Car Prep (M7) produces car.glb: every visible part is a segmented box.
-  interior: z.object({ center: vec3, size: vec3 }),
+  /** Car Prep output: car.glb next to car.json, one node per part/wheel named in `node`. Without it, parts are boxes. */
+  model: z.string().optional(),
+  /** Material in car.glb that takes the player's paint colour. */
+  paintMaterial: z.string().optional(),
+  interior: z.object({ center: vec3, size: vec3 }).optional(),
   parts: z.array(z.object({
     id: z.string(),
     type: PartTypeSchema,
     health: positive.optional(),
     maxCrush: z.number().min(0),
     hinge: z.enum(['front', 'rear']).optional(),
+    node: z.string().optional(),
     box: z.object({ center: vec3, size: vec3, rotX: z.number().optional() }).optional(),
     zone: z.object({ center: vec3, radius: positive }).optional(),
   })).min(1),
-  colliders: z.array(z.object({ type: z.literal('box'), halfExtents: vec3, offset: vec3 })).min(1),
+  colliders: z.array(z.discriminatedUnion('type', [
+    z.object({ type: z.literal('box'), halfExtents: vec3, offset: vec3 }),
+    /** Convex hull of these points (flat x,y,z list); Rapier builds the hull at load. */
+    z.object({ type: z.literal('hull'), points: z.array(z.number()).min(12) }),
+  ])).min(1).max(6),
   suspension,
   wheels: z.array(z.object({
     part: z.string(),
     position: vec3,
     radius: positive,
+    node: z.string().optional(),
     steer: z.boolean(),
     drive: z.boolean(),
     suspension: suspension.partial().optional(),

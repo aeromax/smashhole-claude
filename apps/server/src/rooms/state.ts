@@ -3,6 +3,7 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
 export const Player = schema({
   nickname: t.string(),
   color: t.string(),
+  car: t.string(),     // car id from the /api/cars manifest
   slot: t.uint8(),
   ready: t.boolean(),
   connected: t.boolean(),

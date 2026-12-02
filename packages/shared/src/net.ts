@@ -36,7 +36,7 @@ export type Role = '' | 'carrier' | 'bomb' | 'jugg' | 'infected';
 
 export const WreckedSchema = z.object({ life: z.number().int().min(0), cause: z.enum(['crash', 'fire', 'engine', 'fall', 'bomb']) });
 export const HitClaimSchema = z.object({ targetId: z.string().max(32), impulse: z.number().min(0).max(1e7), time: z.number() });
-export const SetupSchema = z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), ready: z.boolean().optional() });
+export const SetupSchema = z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), car: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), ready: z.boolean().optional() });
 export const HostSchema = z.object({ action: z.enum(['start', 'stop']), mode: z.enum(MODES).optional() });
 
 export type WreckedMsg = z.infer<typeof WreckedSchema>;

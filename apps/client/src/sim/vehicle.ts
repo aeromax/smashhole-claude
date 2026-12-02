@@ -43,6 +43,8 @@ export class Vehicle {
   private readonly world: RAPIER.World;
   private readonly def: CarDef;
   private readonly cfg: PhysicsConfig;
+  /** Half size of all colliders together, for the inertia of a solid box that size. */
+  private readonly half: [number, number, number];
 
   constructor(R: Rapier, world: RAPIER.World, def: CarDef, cfg: PhysicsConfig, spawn: { position: Vec3; yaw: number }) {
     this.world = world;
@@ -57,11 +59,11 @@ export class Vehicle {
         .setCanSleep(false),
     );
     for (const c of def.colliders) {
-      world.createCollider(
-        R.ColliderDesc.cuboid(...c.halfExtents).setTranslation(...c.offset).setDensity(0).setFriction(0.35).setRestitution(0.1),
-        this.body,
-      );
+      const desc = c.type === 'box' ? R.ColliderDesc.cuboid(...c.halfExtents).setTranslation(...c.offset) : R.ColliderDesc.convexHull(new Float32Array(c.points));
+      if (!desc) throw new Error(`${def.id}: collider hull is degenerate`);
+      world.createCollider(desc.setDensity(0).setFriction(0.35).setRestitution(0.1), this.body);
     }
+    this.half = colliderHalfExtents(def);
     this.applyMass();
 
     this.controller = world.createVehicleController(this.body);
@@ -83,7 +85,7 @@ export class Vehicle {
   private get mass() { return this.def.mass * this.massScale; }
 
   private applyMass() {
-    const [hx, hy, hz] = this.def.colliders[0]!.halfExtents;
+    const [hx, hy, hz] = this.half;
     const m = this.mass;
     this.body.setAdditionalMassProperties(
       m, xyz(this.def.centerOfMass),
@@ -234,4 +236,13 @@ export class Vehicle {
   get position(): Vec3 { return vec(this.body.translation()); }
 
   dispose() { this.world.removeVehicleController(this.controller); this.world.removeRigidBody(this.body); }
+}
+
+function colliderHalfExtents(def: CarDef): [number, number, number] {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const c of def.colliders) {
+    const pts = c.type === 'hull' ? c.points : [-1, 1].flatMap((s) => c.halfExtents.map((h, k) => c.offset[k]! + s * h));
+    for (let i = 0; i < pts.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k]!, pts[i]!); hi[k] = Math.max(hi[k]!, pts[i]!); }
+  }
+  return [0, 1, 2].map((k) => (hi[k]! - lo[k]!) / 2) as [number, number, number];
 }

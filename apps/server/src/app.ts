@@ -6,6 +6,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 import { voiceEnv } from './voice.ts';
+import { carModelPath, isAdmin, listCars, publishCar } from './cars.ts';
 
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
@@ -19,6 +20,29 @@ export function createServer() {
     express: (app) => {
       app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
       app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD), voice: Boolean(voiceEnv()) }); });
+      app.get('/api/cars', (_req, res) => { res.json(listCars()); });
+      app.get('/content/cars/:id/car.glb', (req, res) => {
+        const file = carModelPath(req.params.id);
+        if (file) res.sendFile(file, { maxAge: '1y' }); else res.sendStatus(404);
+      });
+      // Car Prep admin API (Authorization: Bearer <ADMIN_PASSWORD>), checked before any body is read. Wrong passwords
+      // are slowed down and share one global budget: past 20 in 10 minutes, admin answers 429 without checking until
+      // the window ends. Behind a proxy every client has the same IP, so per-IP counting would lock out everyone anyway;
+      // this keeps no per-client state. Trade-off: a flood of guesses blocks the admin page (not the game) for up to
+      // 10 minutes, so use a long ADMIN_PASSWORD.
+      const budget = { fails: 0, windowEnd: 0 };
+      const admin: express.RequestHandler = (req, res, next) => {
+        if (!process.env.ADMIN_PASSWORD) { res.status(503).json({ error: 'ADMIN_PASSWORD is not set on the server' }); return; }
+        if (Date.now() > budget.windowEnd) Object.assign(budget, { fails: 0, windowEnd: Date.now() + 10 * 60_000 });
+        if (budget.fails >= 20) { res.status(429).json({ error: 'Too many wrong passwords; try again in a few minutes' }); return; }
+        if (isAdmin(req.get('authorization'))) { next(); return; }
+        budget.fails++;
+        setTimeout(() => res.status(401).json({ error: 'Wrong admin password' }), 600);
+      };
+      app.post('/api/admin/login', admin, (_req, res) => { res.sendStatus(204); });
+      app.post('/api/admin/cars', admin, express.raw({ type: 'model/gltf-binary', limit: '100mb' }), async (req, res) => {
+        try { res.json(await publishCar(new Uint8Array(req.body as Buffer))); } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : String(e) }); }
+      });
       // Production: serve the built client from the same origin. In dev, Vite serves it.
       if (existsSync(clientDist)) {
         app.use(express.static(clientDist));
