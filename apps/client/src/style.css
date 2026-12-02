@@ -70,3 +70,14 @@ tr.me td { background: #ff5a1f22; }
 button.mini { padding: 2px 8px; font-size: 11px; margin-left: auto; }
 .tag.talk { background: #3ddc6e33; }
 meter { flex: 1; height: 14px; }
+
+#money { position: fixed; top: 34%; left: 50%; transform: translateX(-50%); margin: 0; color: #7dff7a; font-size: 30px; font-weight: 900;
+  text-shadow: 0 3px 0 #000a; pointer-events: none; font-variant-numeric: tabular-nums; opacity: 0; }
+#money.pop { animation: money 1.2s ease-out forwards; }
+@keyframes money { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -30px); } }
+#claim { position: fixed; right: 20px; bottom: 210px; width: min(300px, calc(100vw - 32px)); padding: 14px 16px; background: #fdf8e8; color: #222;
+  font: 13px/1.4 ui-monospace, monospace; border: 2px solid #222; transform: rotate(-2deg); box-shadow: 0 8px 24px #0008; }
+#claim h4 { margin: 0 0 6px; font-size: 14px; letter-spacing: .08em; }
+#claim li { display: flex; justify-content: space-between; gap: 8px; }
+#claim ul { margin: 0 0 8px; padding: 0; list-style: none; }
+#claim .stamp { color: #c0281e; font-weight: 900; font-size: 18px; border: 3px solid #c0281e; display: inline-block; padding: 0 6px; transform: rotate(-8deg); }

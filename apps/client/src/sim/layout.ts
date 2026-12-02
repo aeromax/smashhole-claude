@@ -47,6 +47,12 @@ export function yawQuat(yaw: number) {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 }
 
+/** Quaternion for XYZ Euler angles (three.js's default order), so physics and render agree on map blocks. */
+export function eulerQuat([x, y, z]: readonly number[]) {
+  const c1 = Math.cos(x! / 2), c2 = Math.cos(y! / 2), c3 = Math.cos(z! / 2), s1 = Math.sin(x! / 2), s2 = Math.sin(y! / 2), s3 = Math.sin(z! / 2);
+  return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 + s1 * s2 * c3, w: c1 * c2 * c3 - s1 * s2 * s3 };
+}
+
 export interface Segment { center: Vec3; half: Vec3; yaw: number; ring: number }
 
 /** The Plate's crumbling rings as boxes (outer chord width, so neighbours overlap instead of leaving gaps). Top surface at y = 0. */

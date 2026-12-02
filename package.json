@@ -15,7 +15,11 @@
     "e2e": "playwright test",
     "e2e:voice": "playwright test -c playwright.voice.config.ts",
     "cars:sources": "node scripts/source-cars.ts",
-    "cars:build": "CARS_DIR=content/cars playwright test e2e/ship-cars.spec.ts"
+    "cars:build": "CARS_DIR=content/cars playwright test e2e/ship-cars.spec.ts",
+    "maps:build": "node scripts/build-maps.ts",
+    "props:build": "node scripts/build-props.ts",
+    "fracture": "node tools/fracture/index.ts",
+    "perf:destruction": "node scripts/perf-destruction.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

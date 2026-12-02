@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import type { MapDef } from '@smashhole/shared';
-import { arenaBoxes, plateSegments, rampPoints } from '../sim/layout.ts';
+import { arenaBoxes, eulerQuat, plateSegments, rampPoints } from '../sim/layout.ts';
 import { HAY_BALE } from '../sim/world.ts';
 
 /** Procedural dirt texture: speckled noise so the arena floor reads as ground, not plastic. */
@@ -71,6 +71,8 @@ export function buildMapView(map: MapDef) {
   const scene = new THREE.Group();
   const rings: THREE.Mesh[] = [];
   if (map.plate) buildPlate(scene, map, rings);
+  buildRamps(scene, map);
+  if (map.ground) buildGround(scene, map);
   if (!map.arena) return { group: scene, bales: [] as THREE.Mesh[], rings };
 
   // Ground: grass outside, dirt bowl inside.
@@ -119,18 +121,6 @@ export function buildMapView(map: MapDef) {
     scene.add(mesh);
   }
 
-  const rampMat = new THREE.MeshStandardMaterial({ color: 0x9c7a52, roughness: 0.7, metalness: 0.15 });
-  for (const r of map.ramps) {
-    const p = rampPoints(r);
-    const pts = Array.from({ length: p.length / 3 }, (_, i) => new THREE.Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
-    const geo = new ConvexGeometry(pts);
-    const mesh = new THREE.Mesh(geo, rampMat);
-    mesh.position.set(...r.position);
-    mesh.rotation.y = r.yaw;
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-  }
-
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x555b63, metalness: 0.8, roughness: 0.4 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d0, emissiveIntensity: 2 });
   for (const [x, , z] of map.lightPoles) {
@@ -153,6 +143,43 @@ export function buildMapView(map: MapDef) {
   });
 
   return { group: scene, bales, rings };
+}
+
+function buildRamps(scene: THREE.Group, map: MapDef) {
+  const rampMat = new THREE.MeshStandardMaterial({ color: 0x9c7a52, roughness: 0.7, metalness: 0.15 });
+  for (const r of map.ramps) {
+    const p = rampPoints(r);
+    const pts = Array.from({ length: p.length / 3 }, (_, i) => new THREE.Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
+    const mesh = new THREE.Mesh(new ConvexGeometry(pts), rampMat);
+    mesh.position.set(...r.position);
+    mesh.rotation.y = r.yaw;
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+}
+
+/** Flat open maps: a ground plane and the blockout boxes (houses, roads, loop, half-pipe) as one instanced mesh. */
+function buildGround(scene: THREE.Group, map: MapDef) {
+  const g = map.ground!;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(g.size, g.size), new THREE.MeshStandardMaterial({ color: g.color, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const beyond = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: new THREE.Color(g.color).multiplyScalar(0.8), roughness: 1 }));
+  beyond.rotation.x = -Math.PI / 2;
+  beyond.position.y = -0.05;
+  scene.add(beyond);
+  if (!map.blocks.length) return;
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ roughness: 0.85 }), map.blocks.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color();
+  map.blocks.forEach((b, i) => {
+    m4.compose(new THREE.Vector3(...b.center), q.copy(eulerQuat(b.rot)), new THREE.Vector3(...b.half));
+    mesh.setMatrixAt(i, m4);
+    mesh.setColorAt(i, color.set(b.color));
+  });
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // instances span the whole map
+  scene.add(mesh);
 }
 
 /** The Plate: solid core, extruded rings (one mesh each so a crumble removes one), canyon walls and a long drop. */

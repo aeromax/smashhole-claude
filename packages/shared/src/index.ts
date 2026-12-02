@@ -14,13 +14,19 @@ import audioJson from '../../../content/config/audio.json' with { type: 'json' }
 import sedanJson from '../../../content/cars/placeholder-sedan/car.json' with { type: 'json' };
 import thePitJson from '../../../content/maps/the-pit/map.json' with { type: 'json' };
 import thePlateJson from '../../../content/maps/the-plate/map.json' with { type: 'json' };
+import suburbiaJson from '../../../content/maps/suburbia/map.json' with { type: 'json' };
+import stuntQuarryJson from '../../../content/maps/stunt-quarry/map.json' with { type: 'json' };
+import propsJson from '../../../content/config/props.json' with { type: 'json' };
+import claimsJson from '../../../content/packs/claims.json' with { type: 'json' };
+import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  AudioConfigSchema, VoiceConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
 export * from './schemas.ts';
+export * from './props.ts';
 
 export const names = parseConfig('game.json', GameNamesSchema, gameJson);
 export const serverConfig = parseConfig('server.json', ServerConfigSchema, serverJson);
@@ -33,6 +39,7 @@ export const modesConfig = parseConfig('modes.json', ModesConfigSchema, modesJso
 export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);
 export const voiceConfig = parseConfig('voice.json', VoiceConfigSchema, voiceJson);
 export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJson);
+export const propsConfig = parseConfig('props.json', PropsConfigSchema, propsJson);
 
 /** The garage's default pick; published cars come from the server's /api/cars manifest. */
 export const DEFAULT_CAR = 'sedan';
@@ -41,6 +48,8 @@ export const cars = { 'placeholder-sedan': parseConfig('cars/placeholder-sedan/c
 export const maps: Record<string, MapDef> = {
   'the-pit': parseConfig('maps/the-pit/map.json', MapDefSchema, thePitJson),
   'the-plate': parseConfig('maps/the-plate/map.json', MapDefSchema, thePlateJson),
+  suburbia: parseConfig('maps/suburbia/map.json', MapDefSchema, suburbiaJson),
+  'stunt-quarry': parseConfig('maps/stunt-quarry/map.json', MapDefSchema, stuntQuarryJson),
 };
 /** The lobby map, and the map each mode plays on (first map that lists it). */
 export const LOBBY_MAP = 'the-pit';
@@ -50,4 +59,5 @@ export * from './net.ts';
 export const packs = {
   killfeed: parseConfig('packs/killfeed.json', KillfeedPackSchema, killfeedJson),
   taunts: parseConfig('packs/taunts.json', TauntsPackSchema, tauntsJson),
+  claims: parseConfig('packs/claims.json', ClaimsPackSchema, claimsJson),
 };

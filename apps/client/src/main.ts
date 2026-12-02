@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  DEFAULT_CAR, LOBBY_MAP, MSG, cars, damageConfig as D, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine,
-  type GameEvent, type ImpactEvent, type MapDef, type Role,
+  DEFAULT_CAR, LOBBY_MAP, MSG, cars, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
+  type GameEvent, type ImpactEvent, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
 import { CarCamera } from './camera.ts';
@@ -24,6 +24,7 @@ import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
 import { loadGarage } from './carAsset.ts';
 import { endpoint } from './net/session.ts';
+import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -38,7 +39,7 @@ renderer.info.autoReset = false; // the composer renders several passes per fram
 const arena = createScene(renderer);
 const cam = new CarCamera();
 const composer = createPost(renderer, arena.scene, cam.camera, arena.sun);
-const [R, garage] = await Promise.all([initRapier(), loadGarage(endpoint)]);
+const [R, garage, propAssets] = await Promise.all([initRapier(), loadGarage(endpoint), loadPropAssets()]);
 /** A player's car from the garage: their pick, else the default, else the bundled placeholder. */
 const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? '') ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
 const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
@@ -54,16 +55,52 @@ let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
+/** The server's latest whole prop state; applied when its map is the one loaded. */
+let propSnap: PropsSnapshot | undefined;
+const propNet: PropNet = {
+  me: () => me,
+  send: (type, msg) => {
+    if (room) room.send(type, msg);
+    else if (type === MSG.propBreak) props.onBroken({ ...(msg as Omit<PropBrokenMsg, 'by'>), by: me }); // offline: be our own server
+  },
+  sendBytes: (type, bytes) => room?.sendBytes(type, bytes),
+};
+let props = buildProps();
+function buildProps() {
+  const p = new PropWorld(ctx, map, propAssets, propNet);
+  p.onExplode = onExplode;
+  arena.scene.add(p.group);
+  if (propSnap?.mapId === map.id) p.applySnapshot(propSnap);
+  return p;
+}
 function loadMap(id: string) {
   map = maps[id] ?? maps[LOBBY_MAP]!;
   mapPhys.dispose();
+  props.dispose();
   mapView.group.removeFromParent();
   mapPhys = buildMapPhysics(R, world, map);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
+  props = buildProps();
   status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
 }
+/** A prop exploded: shove everything nearby, and the local car takes the hit (credited to whoever set it off). */
+function onExplode(at: THREE.Vector3, ex: { radius: number; impulse: number }, by: string | null) {
+  blast(world, at, ex.radius, ex.impulse, D.explosion.upwardBias);
+  if (by === me) props.claimNear(at, ex.radius);
+  if (!car || car.wrecked) return;
+  const p = car.root.position.clone();
+  const d = p.distanceTo(at);
+  const impulse = (1 - d / ex.radius) * ex.impulse * 1.5;
+  if (d >= ex.radius || impulse < D.minImpulse) return;
+  const away = p.clone().sub(at).normalize();
+  const ev = car.impactFromContact(p.clone().addScaledVector(away, -1), away, impulse);
+  ev.attackerId = by && by !== me && remotes.has(by) ? by : null;
+  car.applyImpact(ev);
+  room?.send(MSG.impact, ev);
+}
+ctx.debris.others = () => props.awakeCount() + husks.length + 1;
 /** Sumo: drop The Plate's outer rings down to `left`, as falling chunks. */
 function crumbleTo(left: number) {
   while (ringsStanding > left) {
@@ -113,7 +150,7 @@ const myPlayer = () => state()?.players.get(me);
 const spawnFor = (slot: number) => map.spawns[slot % map.spawns.length]!;
 const roleOf = (id: string) => (state()?.players.get(id)?.role ?? '') as Role;
 /** Modes where a wrecked car comes back; elsewhere it's out for the round. */
-const respawning = (st: ui.MatchView | undefined) => !st || st.phase !== 'playing' || ['free-roam', 'ctf', 'juggernaut', 'infection'].includes(st.mode);
+const respawning = (st: ui.MatchView | undefined) => !st || st.phase !== 'playing' || ['free-roam', 'ctf', 'juggernaut', 'infection', 'wreck-the-world', 'insurance-fraud'].includes(st.mode);
 /** Mass, torque and top-speed multipliers for a car in the current mode. */
 function scalesFor(id: string): [number, number, number] {
   const st = state();
@@ -188,6 +225,11 @@ function onGameEvent(e: GameEvent) {
     if ((e.what !== 'bombPass' && e.what !== 'infect') || e.from) ui.killfeed(pickLine(packs.killfeed[e.what], 'filthy', who));
     if (e.to === me) ui.banner(({ flagGrab: 'You have the flag. Run!', flagSteal: 'You stole the flag!', bombPass: 'YOU HAVE THE BOMB. Ram someone!', infect: 'You are infected. Spread it.', jugg: 'You are the Juggernaut!', flagDrop: '' })[e.what], 2000);
   } else if (e.type === 'crumble') ui.banner(e.ringsLeft ? 'The outer ring is going!' : 'Last ring. Nowhere to run.', 1500);
+  else if (e.type === 'bill') { if (e.by === me) ui.money(e.amount, e.mult); }
+  else if (e.type === 'claim') {
+    if (e.victim === me) ui.claimForm(e.amount, nick(e.attacker), packs.claims);
+    else ui.killfeed(`${nick(e.victim)} filed a ${ui.dollars(e.amount)} claim against ${nick(e.attacker)}`);
+  } else if (e.type === 'strike') ui.banner(`${e.by === me ? 'You' : nick(e.by)} bowled a STRIKE! +${ui.dollars(e.amount)}`, 2500);
 }
 
 async function join() {
@@ -235,6 +277,10 @@ async function join() {
     }
   });
   room.onMessage(MSG.gameEvent, (e: GameEvent) => onGameEvent(e));
+  room.onMessage(MSG.props, (s: PropsSnapshot) => { propSnap = s; if (s.mapId === map.id) { props.dispose(); props = buildProps(); } });
+  room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
+  room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
+  room.onMessage(MSG.propBreak, (m: PropBrokenMsg) => props.onBroken(m));
   room.onLeave(() => { status.textContent = `${map.name} · disconnected — reload to rejoin`; });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
   spawnLocal(myPlayer()!.life);
@@ -259,6 +305,7 @@ const lobby: ui.LobbyHandlers = {
   car: (id) => { localStorage.setItem('car', id); room?.send(MSG.setup, { car: id }); },
   ready: (r) => room?.send(MSG.setup, { ready: r }),
   start: (mode) => room?.send(MSG.host, { action: 'start', mode }),
+  map: (id) => room?.send(MSG.host, { action: 'map', map: id }),
   mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
   micMode: (m) => voice?.setMode(m),
   micTest: (on) => { micTesting = on; voice?.micTest(on); },
@@ -289,6 +336,10 @@ function step(input: FrameInput) {
   }
   car?.vehicle.step(input, dt);
   for (const h of husks) if (!h.remote) h.vehicle.step(NO_INPUT, dt);
+  const chassis = car && !car.wrecked ? Array.from({ length: car.vehicle.body.numColliders() }, (_, i) => car!.vehicle.body.collider(i)) : [];
+  props.beforeStep(chassis);
+  const before = car ? { ...car.vehicle.body.linvel() } : null;
+  let brokeThrough = false;
   world.step(queue);
 
   let best: { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null } | null = null;
@@ -299,7 +350,12 @@ function step(input: FrameInput) {
     if (!c1 || !c2 || !(car.isChassis(c1) || car.isChassis(c2))) return;
     const other = car.isChassis(c1) ? c2 : c1;
     const remote = remoteByChassis(other);
-    const impulse = e.totalForceMagnitude() * dt;
+    let impulse = e.totalForceMagnitude() * dt;
+    const prop = props.propOf(other);
+    if (prop && before) {
+      const heading = new THREE.Vector3(before.x, 0, before.z);
+      if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(e.maxForceDirection()))) brokeThrough = true;
+    }
     let found = false;
     world.contactPair(c1, c2, (m) => { const p = m.numSolverContacts() > 0 ? m.solverContactPoint(0) : null; if (!found && p) { pt.copy(p); found = true; } });
     if (!found) pt.copy(car.vehicle.body.translation());
@@ -314,6 +370,10 @@ function step(input: FrameInput) {
       if (now > cd && closing > 1) {
         const k = netConfig.remoteHitBoost * closing * remote.car.def.mass * scalesFor(remote.id)[0];
         car.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
+        // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
+        // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
+        const mr = remote.car.def.mass * scalesFor(remote.id)[0], ml = car.vehicle.body.mass();
+        impulse = Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
         boostCooldown.set(remote.id, now + 300);
       }
       // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
@@ -330,6 +390,8 @@ function step(input: FrameInput) {
       if (sparkCooldown <= 0) { effects.sparks(pt, new THREE.Vector3(0, 1, 0).add(dir.clone().multiplyScalar(-0.5)), 8); sparkCooldown = 0.06; }
     }
   });
+  // Smashed through a wall or fence: keep most of the speed instead of stopping dead.
+  if (brokeThrough && car && before) car.vehicle.body.setLinvel({ x: before.x * propsConfig.breakSpeedKeep, y: before.y, z: before.z * propsConfig.breakSpeedKeep }, true);
   const b = best as { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null } | null;
   if (b && car && !car.wrecked) {
     // Rule one: the victim decides its own damage, then tells everyone.
@@ -350,7 +412,7 @@ function step(input: FrameInput) {
 }
 
 // ---- Frame loop -------------------------------------------------------------------------
-let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, seq = 0, orbit = 0;
+let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, seq = 0, orbit = 0, padReady = 0;
 const help = $('#help');
 setTimeout(() => help.classList.add('faded'), 12000);
 
@@ -389,6 +451,16 @@ renderer.setAnimationLoop((now) => {
   if (raw.cameraPressed) cam.cycle();
   if (raw.debugPressed) { debug = !debug; $('#debug').hidden = !debug; }
   if (raw.reset && car && !car.wrecked && !locked && roleOf(me) !== 'jugg') car.vehicle.reset(); // the Juggernaut gets no flip reset
+  // Catapult / trebuchet: on the pad, press E, fly along its facing.
+  const pad = car && !car.wrecked && !locked ? props.padUnder(car.root.position) : undefined;
+  if (pad && raw.usePressed && now > padReady) {
+    padReady = now + propsConfig.padCooldownSeconds * 1000;
+    const { position: [px, py, pz], yaw } = pad.rt.info;
+    const pitch = THREE.MathUtils.degToRad(pad.launch.pitchDeg), sp = pad.launch.speed;
+    car!.vehicle.place([px, py + 1, pz], yaw);
+    car!.vehicle.body.setLinvel({ x: Math.sin(yaw) * Math.cos(pitch) * sp, y: Math.sin(pitch) * sp, z: Math.cos(yaw) * Math.cos(pitch) * sp }, true);
+    audio.explosion(car!.root.position);
+  }
   if (raw.spectate) spectateIndex += raw.spectate;
 
   const t0 = performance.now();
@@ -438,6 +510,7 @@ renderer.setAnimationLoop((now) => {
   car?.update(frameDt, alpha, input.handbrake);
   for (const r of remotes.values()) r.car?.update(frameDt, 1, false);
   for (const h of husks) h.update(frameDt, alpha, false);
+  props.afterStep(realDt);
   mapPhys.bales.forEach((b, i) => { mapView.bales[i]!.position.copy(b.translation()); mapView.bales[i]!.quaternion.copy(b.rotation()); });
   modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car));
   ctx.debris.update(frameDt);
@@ -481,7 +554,8 @@ renderer.setAnimationLoop((now) => {
       : out ? `Spectating${living.length > 1 ? ' · ←/→ to switch' : ''}`
         : car.wrecked ? (room ? 'WRECKED' : `WRECKED · back in ${Math.max(0, Math.ceil(offlineRespawn))}`)
           : car.fuse !== null ? `ENGINE FUSE ${car.fuse.toFixed(1)}s`
-            : scaleWarning(st, car) ?? roleHint(st) ?? (car.vehicle.canReset && roleOf(me) !== 'jugg' ? 'Stuck? Hold R to flip back over' : '');
+            : pad ? 'Press E to launch'
+              : scaleWarning(st, car) ?? roleHint(st) ?? (car.vehicle.canReset && roleOf(me) !== 'jugg' ? 'Stuck? Hold R to flip back over' : '');
   if (car) drawDamage($<HTMLCanvasElement>('#damage'), car);
   if (voice) {
     voice.update(raw.pushToTalk, raw.radio, !!car?.wrecked || mine?.alive === false, voiceWorld);
@@ -500,6 +574,7 @@ renderer.setAnimationLoop((now) => {
       `physics  ${physicsMs.toFixed(2)} ms`,
       `bodies   ${world.bodies.len()}`,
       `debris   ${ctx.debris.count}`,
+      `props    ${props.awakeCount()} awake`,
       `draws    ${renderer.info.render.calls}`,
       `tris     ${renderer.info.render.triangles}`,
       `remotes  ${[...remotes.values()].filter((r) => r.car).length}`,
@@ -528,6 +603,6 @@ function scaleWarning(st: ui.MatchView | undefined, c: Car) {
 // Dev/test hook: lets Playwright read live telemetry.
 if (import.meta.env.DEV) {
   Object.assign(window, { __smashhole: {
-    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, remotes, audio, effects, world, fps: () => fps,
+    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, get props() { return props; }, get map() { return map; }, debris: ctx.debris, remotes, audio, effects, world, fps: () => fps,
   } });
 }
