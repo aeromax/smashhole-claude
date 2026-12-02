@@ -7,6 +7,7 @@ export interface MatchView { players: Map<string, PlayerView>; hostId: string; p
 
 export const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+function setHtml(el: HTMLElement, html: string) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const modeName = (m: string) => (m === 'derby' ? modesConfig.derby.name : modesConfig['free-roam'].name);
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -46,7 +47,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
   const mine = st.players.get(me);
   const host = st.hostId === me;
   const link = `${location.origin}/r/${code}`;
-  el.innerHTML = `
+  const html = `
     <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
     <h3>Drivers (${st.players.size}/8)</h3>
     <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
@@ -56,6 +57,8 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
     ${host ? `<h3>Host</h3><div class="row"><select data-act="mode" aria-label="Game mode"><option value="derby">${esc(modesConfig.derby.name)}</option></select>
       <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}`;
+  // Called every frame: only touch the DOM when something changed, so buttons stay put for hover, focus and clicks.
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
@@ -76,9 +79,9 @@ export function renderModeBar(st: MatchView) {
   if (el.hidden) return;
   const alive = [...st.players.values()].filter((p) => p.alive && p.connected).length;
   const playing = st.phase === 'playing';
-  el.innerHTML = `<span>${esc(modeName(st.mode === 'free-roam' && !playing ? 'derby' : st.mode))}</span>
+  setHtml(el, `<span>${esc(modeName(st.mode === 'free-roam' && !playing ? 'derby' : st.mode))}</span>
     <span>Round ${Math.max(1, st.round)}/${st.rounds}</span>
-    ${playing ? `<span class="timer ${st.arenaScale < 1 ? 'hot' : ''}">${clock(st.timeLeft)}</span><span>${alive} alive</span>` : ''}`;
+    ${playing ? `<span class="timer ${st.arenaScale < 1 ? 'hot' : ''}">${clock(st.timeLeft)}</span><span>${alive} alive</span>` : ''}`);
 }
 
 export function killfeed(text: string) {
@@ -110,12 +113,12 @@ export function renderResults(st: MatchView, me: string) {
   el.hidden = st.phase !== 'results';
   if (el.hidden) return;
   const [winId, win] = sorted(st)[0] ?? [];
-  el.innerHTML = `<h2>${win ? `${esc(win.nickname)} wins the ${esc(names.mainEvent)}` : 'Results'}</h2>${table(st, me)}
-    <p style="opacity:.7;margin:12px 0 0">Back to the lobby in ${Math.ceil(st.timeLeft)}s${winId === me ? ' — try not to let it go to your head' : ''}.</p>`;
+  setHtml(el, `<h2>${win ? `${esc(win.nickname)} wins the ${esc(names.mainEvent)}` : 'Results'}</h2>${table(st, me)}
+    <p style="opacity:.7;margin:12px 0 0">Back to the lobby in ${Math.ceil(st.timeLeft)}s${winId === me ? ' — try not to let it go to your head' : ''}.</p>`);
 }
 
 export function renderScoreboard(st: MatchView, me: string, open: boolean) {
   const el = $('#scoreboard');
   el.hidden = !open || st.phase === 'results';
-  if (!el.hidden) el.innerHTML = `<h2>Scores</h2>${table(st, me)}`;
+  if (!el.hidden) setHtml(el, `<h2>Scores</h2>${table(st, me)}`);
 }

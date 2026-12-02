@@ -54,7 +54,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.mode.onStart();
     this.setSimulationInterval((dt) => this.tick(dt / 1000), 100);
 
-    this.onMessage(MSG.snapshot, (client, bytes: Uint8Array) => {
+    this.onMessageBytes(MSG.snapshot, (client, bytes: Uint8Array) => {
       if (!this.allow(client, MSG.snapshot) || bytes.byteLength !== SNAPSHOT_BYTES) return;
       const p = this.state.players.get(client.sessionId);
       if (!p) return;

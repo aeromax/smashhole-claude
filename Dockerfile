@@ -3,8 +3,6 @@ FROM node:24-slim
 # Coolify's health check shells out to curl or wget; the slim image ships neither.
 RUN apt-get update && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# Coolify's health check shells out to curl or wget inside the container; the slim image has neither.
-RUN apt-get update && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/client/package.json apps/client/
