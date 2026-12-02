@@ -23,7 +23,7 @@ export class ClassicDerby implements GameMode {
     for (const p of s.players.values()) {
       p.alive = p.connected;
       p.health = 1;
-      if (p.connected) { p.life++; this.starters++; }
+      if (p.connected) this.starters++;
     }
   }
 
@@ -36,6 +36,7 @@ export class ClassicDerby implements GameMode {
   }
 
   onEvent(e: ModeEvent) {
+    if (e.type !== 'wreck') return;
     const s = this.ctx.state;
     const victim = s.players.get(e.victim);
     if (!victim?.alive) return;

@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  MSG, cars, damageConfig as D, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine,
-  type GameEvent, type ImpactEvent,
+  LOBBY_MAP, MSG, cars, damageConfig as D, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine,
+  type GameEvent, type ImpactEvent, type MapDef, type Role,
 } from '@smashhole/shared';
-import { buildArena, createRenderer } from './render/arena.ts';
+import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
 import { CarCamera } from './camera.ts';
 import { pollInput, type FrameInput } from './input.ts';
 import { GameAudio } from './audio.ts';
-import { createWorld, initRapier } from './sim/world.ts';
+import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
+import { yawQuat } from './sim/layout.ts';
+import { ModeView } from './vfx/modeView.ts';
 import { NO_INPUT } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
 import { Effects } from './vfx/effects.ts';
@@ -26,21 +28,56 @@ document.title = names.name;
 $('#title').textContent = names.name;
 const status = $('#status');
 
-const map = maps['the-pit'];
+let map: MapDef = maps[LOBBY_MAP]!;
 const carDef = cars['placeholder-sedan'];
 
 // ---- World ------------------------------------------------------------------------------
 const renderer = createRenderer($<HTMLCanvasElement>('#scene'));
 renderer.info.autoReset = false; // the composer renders several passes per frame
-const arena = buildArena(renderer, map);
+const arena = createScene(renderer);
 const cam = new CarCamera();
 const composer = createPost(renderer, arena.scene, cam.camera, arena.sun);
 const R = await initRapier();
-const { world, bales } = createWorld(R, map, physicsConfig);
+const world = createWorld(R, physicsConfig);
 const audio = new GameAudio();
 const effects = new Effects(arena.scene);
 const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
-const fireWall = new FireWall(arena.scene, map, effects);
+const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall
+const modeView = new ModeView(arena.scene, audio);
+
+// ---- Map: one physics body + one render group, swapped when the room changes map --------
+let mapPhys = buildMapPhysics(R, world, map);
+let mapView = buildMapView(map);
+let ringsStanding = map.plate?.rings ?? 0;
+arena.scene.add(mapView.group);
+function loadMap(id: string) {
+  map = maps[id] ?? maps[LOBBY_MAP]!;
+  mapPhys.dispose();
+  mapView.group.removeFromParent();
+  mapPhys = buildMapPhysics(R, world, map);
+  mapView = buildMapView(map);
+  ringsStanding = map.plate?.rings ?? 0;
+  arena.scene.add(mapView.group);
+  status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
+}
+/** Sumo: drop The Plate's outer rings down to `left`, as falling chunks. */
+function crumbleTo(left: number) {
+  while (ringsStanding > left) {
+    const i = --ringsStanding;
+    for (const c of mapPhys.rings[i]!) world.removeCollider(c, true);
+    const mesh = mapView.rings[i]!;
+    mesh.visible = false;
+    for (const { seg, mesh: chunk } of ringChunks(map, i, (mesh.material as THREE.MeshStandardMaterial).color)) {
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...seg.center).setRotation(yawQuat(seg.yaw))
+        .setLinvel((Math.random() - 0.5) * 2, -1 - Math.random() * 3, (Math.random() - 0.5) * 2)
+        .setAngvel({ x: (Math.random() - 0.5) * 1.5, y: 0, z: (Math.random() - 0.5) * 1.5 }));
+      world.createCollider(R.ColliderDesc.cuboid(...seg.half).setDensity(400), body);
+      ctx.debris.add(body, chunk, 6);
+    }
+    effects.shake = Math.max(effects.shake, 0.6);
+    audio.explosion(new THREE.Vector3(0, -2, 0));
+  }
+}
 for (const ev of ['keydown', 'pointerdown', 'gamepadconnected'] as const) addEventListener(ev, () => audio.start(), { once: true });
 
 function resize() {
@@ -70,6 +107,31 @@ let micTesting = false;
 const state = () => (room?.state as ui.MatchView | undefined)?.players ? (room!.state as ui.MatchView) : undefined;
 const myPlayer = () => state()?.players.get(me);
 const spawnFor = (slot: number) => map.spawns[slot % map.spawns.length]!;
+const roleOf = (id: string) => (state()?.players.get(id)?.role ?? '') as Role;
+/** Modes where a wrecked car comes back; elsewhere it's out for the round. */
+const respawning = (st: ui.MatchView | undefined) => !st || st.phase !== 'playing' || ['free-roam', 'ctf', 'juggernaut', 'infection'].includes(st.mode);
+/** Mass, torque and top-speed multipliers for a car in the current mode. */
+function scalesFor(id: string): [number, number, number] {
+  const st = state();
+  if (st?.phase !== 'playing') return [1, 1, 1];
+  const role = roleOf(id);
+  const M = modesConfig;
+  if (st.mode === 'sumo') return [M.sumo.massScale, M.sumo.massScale, 1];
+  if (role === 'jugg') return [M.juggernaut.massScale, M.juggernaut.torqueScale, 1];
+  if (role === 'infected') return [M.infection.massScale, M.infection.massScale, 1];
+  if (role === 'carrier') return [1, 1, M.ctf.carrierSpeedScale];
+  return [1, 1, 1];
+}
+/** Sumo halves damage; the Juggernaut has 3x health. Applied by the victim before sending, so every client dents the same. */
+function damageScale(): number {
+  const st = state();
+  if (st?.phase !== 'playing') return 1;
+  if (st.mode === 'sumo') return modesConfig.sumo.damageScale;
+  return roleOf(me) === 'jugg' ? 1 / modesConfig.juggernaut.healthScale : 1;
+}
+const CLAIM_MODES = new Set(['ctf', 'hot-potato', 'infection']);
+const claimImpulse = Math.min(modesConfig.ctf.flagStealImpulse, modesConfig['hot-potato'].bombPassImpulse, modesConfig.infection.infectImpulse);
+const claimCooldown = new Map<string, number>();
 const remoteByChassis = (c: { parent(): { handle: number } | null } | null) => {
   const h = c?.parent()?.handle;
   for (const r of remotes.values()) if (r.car && r.car.vehicle.body.handle === h) return r;
@@ -102,15 +164,25 @@ function onGameEvent(e: GameEvent) {
   if (e.type === 'wreck') {
     const r = remotes.get(e.victim);
     if (r?.car && !r.car.wrecked) r.car.wreck(e.cause);
+    if (e.victim === me && car && !car.wrecked) car.wreck(e.cause); // server-side wrecks (the bomb)
     const list = e.attacker ? packs.killfeed.crash : packs.killfeed[e.cause === 'crash' ? 'suicide' : e.cause];
     ui.killfeed(pickLine(list, 'filthy', { attacker: nick(e.attacker), victim: nick(e.victim) }));
     if (e.victim === me) {
       killCamTarget = e.attacker;
-      const respawns = st?.mode !== 'derby' || st.phase !== 'playing';
+      const respawns = respawning(st);
       ui.banner(pickLine(respawns ? packs.taunts.respawn : packs.taunts.spectate), 3000);
     }
-  } else if (e.type === 'roundStart') ui.banner(`Round ${e.round}`, 1500);
-  else if (e.type === 'roundEnd') ui.banner(e.winner ? `${nick(e.winner)} wins round ${e.round}` : 'Nobody wins. Classic.', modesConfig.roundEndSeconds * 1000);
+  } else if (e.type === 'roundStart') ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  else if (e.type === 'roundEnd') {
+    const who = e.winner ? `${nick(e.winner)} wins${st && st.rounds > 1 ? ` round ${e.round}` : ''}` : 'Nobody wins. Classic.';
+    ui.banner(e.text ? `${e.text} · ${who}` : who, modesConfig.roundEndSeconds * 1000);
+  } else if (e.type === 'transfer') {
+    // Steals and passes name the taker as {attacker}; an infection names the infector. First bomb / patient zero get no line.
+    const who = e.what === 'infect' ? { attacker: nick(e.from), victim: nick(e.to) }
+      : e.what === 'flagDrop' ? { attacker: '', victim: nick(e.from) } : { attacker: nick(e.to), victim: nick(e.from) };
+    if ((e.what !== 'bombPass' && e.what !== 'infect') || e.from) ui.killfeed(pickLine(packs.killfeed[e.what], 'filthy', who));
+    if (e.to === me) ui.banner(({ flagGrab: 'You have the flag. Run!', flagSteal: 'You stole the flag!', bombPass: 'YOU HAVE THE BOMB. Ram someone!', infect: 'You are infected. Spread it.', jugg: 'You are the Juggernaut!', flagDrop: '' })[e.what], 2000);
+  } else if (e.type === 'crumble') ui.banner(e.ringsLeft ? 'The outer ring is going!' : 'Last ring. Nowhere to run.', 1500);
 }
 
 async function join() {
@@ -233,9 +305,15 @@ function step(input: FrameInput) {
       const away = new THREE.Vector3().copy(car.vehicle.body.translation()).sub(remote.car.vehicle.body.translation()).setY(0).normalize();
       const closing = rv[0] * away.x + rv[2] * away.z;
       if (now > cd && closing > 1) {
-        const k = netConfig.remoteHitBoost * closing * carDef.mass;
+        const k = netConfig.remoteHitBoost * closing * carDef.mass * scalesFor(remote.id)[0];
         car.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
         boostCooldown.set(remote.id, now + 300);
+      }
+      // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
+      const st = state();
+      if (room && st?.phase === 'playing' && CLAIM_MODES.has(st.mode) && impulse >= claimImpulse && now > (claimCooldown.get(remote.id) ?? 0)) {
+        room.send(MSG.hitClaim, { targetId: remote.id, impulse, time: Date.now() });
+        claimCooldown.set(remote.id, now + 250);
       }
     }
     if (impulse >= D.minImpulse) {
@@ -252,6 +330,8 @@ function step(input: FrameInput) {
     else if (car.lastAttacker && !remotes.has(car.lastAttacker)) car.lastAttacker = null;
     const ev = car.impactFromContact(b.point, b.dir, b.impulse);
     if (!b.attacker) ev.attackerId = null;
+    const k = damageScale();
+    if (k !== 1) { ev.impulse = D.minImpulse + (ev.impulse - D.minImpulse) * k; ev.magnitude *= k; }
     car.applyImpact(ev);
     room?.send(MSG.impact, ev);
     effects.sparks(b.point, b.dir.clone().negate(), Math.min(60, 10 + b.impulse / 600));
@@ -277,8 +357,17 @@ renderer.setAnimationLoop((now) => {
   const st = state();
   const mine = myPlayer();
 
-  // Server-driven respawns: a new life number means a fresh car.
+  // The room's map first (cars spawn on it), then Sumo's rings, then server-driven respawns.
+  if (st && st.mapId && st.mapId !== map.id) loadMap(st.mapId);
+  if (map.plate) {
+    const want = st?.mode === 'sumo' && st.phase === 'playing' ? st.ringsLeft : map.plate.rings;
+    if (want > ringsStanding) loadMap(map.id); // new round: rings back
+    crumbleTo(want);
+    const warn = st?.mode === 'sumo' && st.phase === 'playing' && st.objTimer < 5 ? mapView.rings[ringsStanding - 1] : undefined;
+    for (const r of mapView.rings) (r.material as THREE.MeshStandardMaterial).emissive.set(r === warn && Math.sin(now / 90) > 0 ? 0x801000 : 0x000000);
+  }
   if (mine && car && mine.life !== car.life) spawnLocal(mine.life);
+  if (car && !car.wrecked) car.vehicle.setScales(...scalesFor(me));
   if (!room && car?.wrecked) {
     if (offlineRespawn < 0) offlineRespawn = modesConfig['free-roam'].respawnSeconds;
     offlineRespawn -= realDt;
@@ -288,10 +377,11 @@ renderer.setAnimationLoop((now) => {
 
   const raw = pollInput();
   const locked = st && (st.phase === 'countdown' || st.phase === 'roundEnd' || st.phase === 'results');
-  const input: FrameInput = locked || !car || car.wrecked ? { ...raw, ...NO_INPUT, brake: locked ? 1 : 0 } : raw;
+  // Locked = handbrake, not brake: holding the brake at a standstill engages reverse and backs the car off The Plate.
+  const input: FrameInput = locked || !car || car.wrecked ? { ...raw, ...NO_INPUT, handbrake: !!locked } : raw;
   if (raw.cameraPressed) cam.cycle();
   if (raw.debugPressed) { debug = !debug; $('#debug').hidden = !debug; }
-  if (raw.reset && car && !car.wrecked && !locked) car.vehicle.reset();
+  if (raw.reset && car && !car.wrecked && !locked && roleOf(me) !== 'jugg') car.vehicle.reset(); // the Juggernaut gets no flip reset
   if (raw.spectate) spectateIndex += raw.spectate;
 
   const t0 = performance.now();
@@ -302,8 +392,8 @@ renderer.setAnimationLoop((now) => {
   if (steps) physicsMs = (performance.now() - t0) / steps;
 
   if (car) {
-    if (car.vehicle.position[1] < -20 && !car.wrecked) {
-      if (st?.mode === 'derby' && st.phase === 'playing') car.wreck('fall');
+    if (car.vehicle.position[1] < map.killY && !car.wrecked) {
+      if (!respawning(st)) car.wreck('fall');
       else { const s = spawnFor(mine?.slot ?? 0); car.vehicle.place(s.position, s.yaw); car.snapshot(); car.snapshot(); }
     }
     // Report our own wreck exactly once per life.
@@ -341,12 +431,13 @@ renderer.setAnimationLoop((now) => {
   car?.update(frameDt, alpha, input.handbrake);
   for (const r of remotes.values()) r.car?.update(frameDt, 1, false);
   for (const h of husks) h.update(frameDt, alpha, false);
-  bales.forEach((b, i) => { arena.bales[i]!.position.copy(b.translation()); arena.bales[i]!.quaternion.copy(b.rotation()); });
+  mapPhys.bales.forEach((b, i) => { mapView.bales[i]!.position.copy(b.translation()); mapView.bales[i]!.quaternion.copy(b.rotation()); });
+  modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car));
   ctx.debris.update(frameDt);
   effects.update(frameDt);
 
   // Camera: own car, or spectate a living player when we're out for the round.
-  const out = car?.wrecked && st?.mode === 'derby' && st.phase === 'playing' && !mine?.alive;
+  const out = car?.wrecked && !respawning(st) && !mine?.alive;
   const living = [...remotes.values()].filter((r) => r.car && !r.car.wrecked);
   const killer = killCamTarget ? remotes.get(killCamTarget)?.car : undefined;
   const target = out ? (living.length ? living[((spectateIndex % living.length) + living.length) % living.length]!.car! : killer ?? car) : car;
@@ -383,7 +474,7 @@ renderer.setAnimationLoop((now) => {
       : out ? `Spectating${living.length > 1 ? ' · ←/→ to switch' : ''}`
         : car.wrecked ? (room ? 'WRECKED' : `WRECKED · back in ${Math.max(0, Math.ceil(offlineRespawn))}`)
           : car.fuse !== null ? `ENGINE FUSE ${car.fuse.toFixed(1)}s`
-            : scaleWarning(st, car) ?? (car.vehicle.canReset ? 'Stuck? Hold R to flip back over' : '');
+            : scaleWarning(st, car) ?? roleHint(st) ?? (car.vehicle.canReset && roleOf(me) !== 'jugg' ? 'Stuck? Hold R to flip back over' : '');
   if (car) drawDamage($<HTMLCanvasElement>('#damage'), car);
   if (voice) {
     voice.update(raw.pushToTalk, raw.radio, !!car?.wrecked || mine?.alive === false, voiceWorld);
@@ -391,7 +482,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (st && room) {
     ui.renderLobby(st, me, room.roomId, lobby, voiceView);
-    ui.renderModeBar(st);
+    ui.renderModeBar(st, me);
     ui.renderResults(st, me);
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
     ui.renderTalking(st, me, voiceView);
@@ -411,6 +502,17 @@ renderer.setAnimationLoop((now) => {
   renderer.info.reset();
   composer.render(frameDt, realDt);
 });
+
+function roleHint(st: ui.MatchView | undefined) {
+  if (st?.phase !== 'playing') return undefined;
+  const role = roleOf(me);
+  const immune = st.holderId === me && st.immune > 0 ? ' · IMMUNE' : '';
+  if (role === 'carrier') return `YOU HAVE THE FLAG${immune}`;
+  if (role === 'bomb') return `YOU HAVE THE BOMB — RAM SOMEONE${immune}`;
+  if (role === 'infected') return 'INFECTED — ram the survivors';
+  if (role === 'jugg') return 'JUGGERNAUT — no flip reset, so stay on your wheels';
+  return undefined;
+}
 
 function scaleWarning(st: ui.MatchView | undefined, c: Car) {
   return st && st.arenaScale < 1 && fireWall.outside(c.root.position, st.arenaScale) ? 'GET INSIDE THE FIRE WALL' : undefined;

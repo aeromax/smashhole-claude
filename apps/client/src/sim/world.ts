@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { MapDef, PhysicsConfig } from '@smashhole/shared';
-import { arenaBoxes, rampPoints, yawQuat } from './layout.ts';
+import { arenaBoxes, plateSegments, rampPoints, yawQuat } from './layout.ts';
 
 export type Rapier = typeof RAPIER;
 export { RAPIER };
@@ -12,24 +12,31 @@ export async function initRapier(): Promise<Rapier> {
 
 export const HAY_BALE = { radius: 0.75, halfLength: 0.7, mass: 250 };
 
-/** Builds the static arena plus loose hay bales. Returns the world and the bale bodies for rendering. */
-export function createWorld(R: Rapier, map: MapDef, cfg: PhysicsConfig) {
+export function createWorld(R: Rapier, cfg: PhysicsConfig) {
   const world = new R.World({ x: 0, y: cfg.gravity, z: 0 });
   world.timestep = 1 / cfg.fixedHz;
+  return world;
+}
 
+/** Static colliders for one map on a single fixed body, plus loose hay bales and The Plate's ring colliders. */
+export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
-  world.createCollider(R.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setFriction(1), ground);
-
-  for (const b of arenaBoxes(map)) {
-    world.createCollider(
-      R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4),
-      ground,
-    );
+  if (map.arena) world.createCollider(R.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setFriction(1), ground);
+  for (const b of map.arena ? arenaBoxes(map) : []) {
+    world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4), ground);
   }
   for (const r of map.ramps) {
     const hull = R.ColliderDesc.convexHull(new Float32Array(rampPoints(r)));
     if (!hull) throw new Error('ramp hull failed');
     world.createCollider(hull.setTranslation(...r.position).setRotation(yawQuat(r.yaw)).setFriction(0.9), ground);
+  }
+  if (map.plate) {
+    const t = map.plate.thickness / 2;
+    world.createCollider(R.ColliderDesc.cylinder(t, map.plate.coreRadius).setTranslation(0, -t, 0).setFriction(1), ground);
+  }
+  const rings: RAPIER.Collider[][] = Array.from({ length: map.plate?.rings ?? 0 }, () => []);
+  for (const s of plateSegments(map)) {
+    rings[s.ring]!.push(world.createCollider(R.ColliderDesc.cuboid(...s.half).setTranslation(...s.center).setRotation(yawQuat(s.yaw)).setFriction(1), ground));
   }
 
   const bales = map.hayBales.map(([x, , z], i) => {
@@ -47,5 +54,8 @@ export function createWorld(R: Rapier, map: MapDef, cfg: PhysicsConfig) {
     return body;
   });
 
-  return { world, bales };
+  return {
+    bales, rings,
+    dispose() { world.removeRigidBody(ground); for (const b of bales) world.removeRigidBody(b); },
+  };
 }

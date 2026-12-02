@@ -1,12 +1,22 @@
 import { Room, type Client } from '@colyseus/core';
 import {
-  HostSchema, ImpactEventSchema, MSG, SNAPSHOT_BYTES, SetupSchema, WreckedSchema, maps, modesConfig, netConfig, serverConfig,
-  type GameEvent, type ImpactEvent, type ModeId, type Phase,
+  HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, SNAPSHOT_BYTES, SetupSchema, WreckedSchema, decodeSnapshot, mapForMode, modesConfig, netConfig, serverConfig,
+  type GameEvent, type ImpactEvent, type ModeId, type Phase, type WreckedMsg,
 } from '@smashhole/shared';
 import { MatchState, Player } from './state.ts';
 import type { GameMode, ModeContext } from '../modes/GameMode.ts';
 import { FreeRoam } from '../modes/FreeRoam.ts';
 import { ClassicDerby } from '../modes/ClassicDerby.ts';
+import { CaptureTheFlag } from '../modes/CaptureTheFlag.ts';
+import { HotPotato } from '../modes/HotPotato.ts';
+import { Sumo } from '../modes/Sumo.ts';
+import { Juggernaut } from '../modes/Juggernaut.ts';
+import { Infection } from '../modes/Infection.ts';
+
+const MODE_CLASSES: Record<ModeId, new (ctx: ModeContext) => GameMode> = {
+  'free-roam': FreeRoam, derby: ClassicDerby, ctf: CaptureTheFlag, 'hot-potato': HotPotato, sumo: Sumo, juggernaut: Juggernaut, infection: Infection,
+};
+const roundsFor = (m: ModeId) => (m === 'derby' ? modesConfig.derby.rounds : m === 'sumo' ? modesConfig.sumo.rounds : 1);
 import { kickFromVoice, mintVoiceToken } from '../voice.ts';
 
 const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
@@ -28,7 +38,7 @@ export function passwordOk(given: unknown) {
 
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
-const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1 };
+const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.hitClaim]: 20 };
 
 export class MatchRoom extends Room<{ state: MatchState }> {
   maxClients = serverConfig.maxPlayers;
@@ -45,12 +55,16 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     emit: (e) => this.broadcast(MSG.gameEvent, e),
     now: () => this.elapsed,
     lastHit: new Map(),
+    cars: new Map(),
+    wreck: (id, cause) => this.handleWreck(id, cause),
+    respawn: (id) => this.respawn(id),
+    random: Math.random,
   };
 
   onCreate() {
     this.roomId = newRoomCode();
     activeCodes.add(this.roomId);
-    Object.assign(this.state, { phase: 'lobby', mode: 'free-roam', mapId: Object.keys(maps)[0], round: 0, rounds: 0, timeLeft: 0, arenaScale: 1, winnerId: '' });
+    Object.assign(this.state, { phase: 'lobby', mode: 'free-roam', mapId: LOBBY_MAP, round: 0, rounds: 0, timeLeft: 0, arenaScale: 1, winnerId: '', fuse: -1 });
     this.mode = new FreeRoam(this.ctx);
     this.mode.onStart();
     this.setSimulationInterval((dt) => this.tick(dt / 1000), 100);
@@ -59,6 +73,9 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (!this.allow(client, MSG.snapshot) || bytes.byteLength !== SNAPSHOT_BYTES) return;
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
+      // Keep each car's latest position/velocity: pickups, hit-claim sanity checks and who-hit-whom.
+      const snap = decodeSnapshot(bytes);
+      if (snap && snap.life === p.life) this.ctx.cars.set(client.sessionId, { pos: snap.pos, vel: snap.vel, at: this.elapsed });
       const out = new Uint8Array(bytes.byteLength + 1);
       out[0] = p.slot;
       out.set(bytes, 1);
@@ -75,22 +92,26 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const log = this.impactLog.get(client.sessionId) ?? [];
       if (log.length < 400) log.push(ev);
       this.impactLog.set(client.sessionId, log);
-      if (ev.attackerId && this.state.players.has(ev.attackerId)) this.ctx.lastHit.set(client.sessionId, { attacker: ev.attackerId, at: this.elapsed });
+      if (ev.attackerId && this.state.players.has(ev.attackerId)) {
+        this.ctx.lastHit.set(client.sessionId, { attacker: ev.attackerId, at: this.elapsed });
+        this.contact(client.sessionId, ev.attackerId, ev.impulse);
+      }
       this.broadcast(MSG.impact, ev, { except: client });
+    });
+
+    // Attacker's side of a hit. The victim's impact (above) is the other side; whichever arrives first counts.
+    this.onMessage(MSG.hitClaim, (client, raw: unknown) => {
+      const r = HitClaimSchema.safeParse(raw);
+      if (!this.allow(client, MSG.hitClaim) || !r.success) return;
+      this.contact(client.sessionId, r.data.targetId, r.data.impulse);
     });
 
     this.onMessage(MSG.wrecked, (client, raw: unknown) => {
       if (!this.allow(client, MSG.wrecked)) return;
       const r = WreckedSchema.safeParse(raw);
       const p = this.state.players.get(client.sessionId);
-      if (!r.success || !p || !p.alive || r.data.life !== p.life) return;
-      const hit = this.ctx.lastHit.get(client.sessionId);
-      const attacker = hit && this.elapsed - hit.at <= modesConfig.derby.creditWindowSeconds ? hit.attacker : null;
-      this.mode.onEvent({ type: 'wreck', victim: client.sessionId, attacker, cause: r.data.cause });
-      p.alive = false;
-      const ev: GameEvent = { type: 'wreck', victim: client.sessionId, attacker, cause: r.data.cause };
-      this.broadcast(MSG.gameEvent, ev);
-      if (this.mode.respawns) this.respawnTimers.set(client.sessionId, modesConfig['free-roam'].respawnSeconds);
+      if (!r.success || !p || r.data.life !== p.life) return;
+      this.handleWreck(client.sessionId, r.data.cause);
     });
 
     // Voice tokens are minted for the sender's own session over its own connection: no way to ask for someone else's.
@@ -117,9 +138,10 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const r = HostSchema.safeParse(raw);
       if (!this.allow(client, MSG.host) || !r.success || client.sessionId !== this.state.hostId) return;
       if (r.data.action === 'start' && this.state.phase === 'lobby') {
-        this.pendingMode = r.data.mode ?? 'derby';
+        this.pendingMode = r.data.mode && r.data.mode !== 'free-roam' ? r.data.mode : 'derby';
         this.state.round = 0;
-        this.state.rounds = this.pendingMode === 'derby' ? modesConfig.derby.rounds : 1;
+        this.state.rounds = roundsFor(this.pendingMode);
+        this.state.mapId = mapForMode(this.pendingMode);
         for (const p of this.state.players.values()) { p.score = 0; p.wrecks = 0; p.deaths = 0; }
         this.enter('countdown');
       } else if (r.data.action === 'stop') this.backToLobby();
@@ -137,7 +159,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const nickname = String(options?.nickname ?? '').trim().slice(0, 20) || `Idiot ${slot + 1}`;
     const color = typeof options?.color === 'string' && /^#[0-9a-f]{6}$/i.test(options.color) ? options.color : PALETTE[slot]!;
     this.state.players.set(client.sessionId, new Player({
-      nickname, color, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0,
+      nickname, color, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, role: '',
     }));
     if (!this.state.hostId) this.state.hostId = client.sessionId;
     this.mode.onPlayerJoin(client.sessionId);
@@ -150,6 +172,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const p = this.state.players.get(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.impactLog.delete(client.sessionId);
+    this.ctx.cars.delete(client.sessionId);
     void kickFromVoice(this.roomId, client.sessionId);
     this.budgets.delete(client.sessionId);
     this.mode.onPlayerLeave(client.sessionId);
@@ -168,21 +191,63 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     return b.count[type]! <= (RATES[type] ?? 10) * netConfig.rateLimitFactor;
   }
 
+  /** One wreck per life, from the owner's report or the server itself (bomb). */
+  private handleWreck(id: string, cause: WreckedMsg['cause']) {
+    const p = this.state.players.get(id);
+    if (!p?.alive) return;
+    const hit = this.ctx.lastHit.get(id);
+    const attacker = hit && this.elapsed - hit.at <= modesConfig.derby.creditWindowSeconds ? hit.attacker : null;
+    this.mode.onEvent({ type: 'wreck', victim: id, attacker, cause });
+    p.alive = false;
+    this.ctx.cars.delete(id);
+    this.broadcast(MSG.gameEvent, { type: 'wreck', victim: id, attacker, cause } satisfies GameEvent);
+    if (this.mode.respawns) this.respawnTimers.set(id, modesConfig['free-roam'].respawnSeconds);
+  }
+
+  private respawn(id: string) {
+    const p = this.state.players.get(id);
+    if (!p) return;
+    p.life++; p.alive = true; p.health = 1;
+    this.impactLog.delete(id);
+    this.ctx.cars.delete(id);
+    this.ctx.lastHit.delete(id);
+    this.respawnTimers.delete(id);
+  }
+
+  /** A hit between two living cars that are actually near each other goes to the mode (flag steals, bomb passes, infections). */
+  private contact(a: string, b: string, impulse: number) {
+    if (a === b || this.state.phase !== 'playing') return;
+    const pa = this.state.players.get(a), pb = this.state.players.get(b);
+    const ca = this.ctx.cars.get(a), cb = this.ctx.cars.get(b);
+    if (!pa?.alive || !pb?.alive || !ca || !cb) return;
+    if (Math.hypot(ca.pos[0] - cb.pos[0], ca.pos[1] - cb.pos[1], ca.pos[2] - cb.pos[2]) > modesConfig.claimMaxDistance) return;
+    this.mode.onEvent({ type: 'contact', a, b, impulse });
+  }
+
+  private clearRoles() {
+    for (const p of this.state.players.values()) p.role = '';
+    Object.assign(this.state, { holderId: '', objOnGround: false, immune: 0, fuse: -1, ringsLeft: 0, objTimer: 0 });
+  }
+
   private enter(phase: Phase) {
     this.state.phase = phase;
+    // Every round starts with fresh cars on the round's map, placed during the countdown.
+    if (phase === 'countdown') {
+      this.clearRoles();
+      this.respawnTimers.clear();
+      for (const [id, p] of this.state.players) if (p.connected) this.respawn(id);
+    }
     this.phaseTimer = phase === 'countdown' ? modesConfig.countdownSeconds
       : phase === 'roundEnd' ? modesConfig.roundEndSeconds
         : phase === 'results' ? modesConfig.resultsSeconds : 0;
   }
 
   private startRound() {
-    this.mode = this.pendingMode === 'derby' ? new ClassicDerby(this.ctx) : new FreeRoam(this.ctx);
+    this.mode = new MODE_CLASSES[this.pendingMode](this.ctx);
     this.state.mode = this.mode.id;
     this.state.round++;
     this.state.winnerId = '';
-    this.impactLog.clear();
     this.ctx.lastHit.clear();
-    this.respawnTimers.clear();
     this.mode.onStart();
     this.enter('playing');
     this.ctx.emit({ type: 'roundStart', round: this.state.round });
@@ -191,9 +256,11 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private backToLobby() {
     this.mode = new FreeRoam(this.ctx);
     this.state.mode = 'free-roam';
+    this.state.mapId = LOBBY_MAP;
+    this.clearRoles();
+    this.respawnTimers.clear();
     this.mode.onStart();
-    for (const p of this.state.players.values()) { p.alive = true; p.life++; p.ready = false; }
-    this.impactLog.clear();
+    for (const [id, p] of this.state.players) { this.respawn(id); p.ready = false; }
     this.enter('lobby');
   }
 
@@ -203,15 +270,15 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (left - dt > 0) { this.respawnTimers.set(id, left - dt); continue; }
       this.respawnTimers.delete(id);
       const p = this.state.players.get(id);
-      if (p && this.mode.respawns) { p.life++; p.alive = true; p.health = 1; this.impactLog.delete(id); }
+      if (p && this.mode.respawns) this.respawn(id);
     }
     const s = this.state;
     if (s.phase === 'playing' || s.phase === 'lobby') {
       this.mode.onTick(dt);
       if (s.phase === 'playing' && this.mode.isRoundOver()) {
-        const { winner } = this.mode.getResults();
+        const { winner, text } = this.mode.getResults();
         s.winnerId = winner ?? '';
-        this.ctx.emit({ type: 'roundEnd', winner, round: s.round });
+        this.ctx.emit({ type: 'roundEnd', winner, round: s.round, text });
         this.enter('roundEnd');
       }
       return;

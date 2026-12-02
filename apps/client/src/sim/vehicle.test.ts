@@ -1,17 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cars, maps, physicsConfig } from '@smashhole/shared';
-import { createWorld, initRapier, type Rapier } from './world.ts';
+import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
 import { NO_INPUT, Vehicle, rotate, type DriveInput } from './vehicle.ts';
 import { autoShift, torqueAt } from './drivetrain.ts';
 
 const car = cars['placeholder-sedan'];
-const map = maps['the-pit'];
+const map = maps['the-pit']!;
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
 
 function setup(position: [number, number, number], yaw: number) {
-  const { world } = createWorld(R, map, physicsConfig);
+  const world = createWorld(R, physicsConfig);
+  buildMapPhysics(R, world, map);
   const v = new Vehicle(R, world, car, physicsConfig, { position, yaw });
   const run = (seconds: number, input: DriveInput = NO_INPUT, each?: () => void) => {
     for (let i = 0; i < seconds / dt; i++) { v.step(input, dt); world.step(); each?.(); }

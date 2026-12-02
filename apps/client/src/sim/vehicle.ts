@@ -33,6 +33,10 @@ export class Vehicle {
   steerBias = 0;
   /** Wrecked cars ignore input. */
   disabled = false;
+  /** Mode multipliers (Sumo, Juggernaut, Infection, flag carrier). Set with setScales(). */
+  massScale = 1;
+  torqueScale = 1;
+  speedScale = 1;
   readonly lostWheels = new Set<number>();
   private stuckTime = 0;
   private cooldown = 0;
@@ -58,13 +62,7 @@ export class Vehicle {
         this.body,
       );
     }
-    const [hx, hy, hz] = def.colliders[0]!.halfExtents;
-    const m = def.mass;
-    this.body.setAdditionalMassProperties(
-      m, xyz(def.centerOfMass),
-      { x: (m / 3) * (hy * hy + hz * hz), y: (m / 3) * (hx * hx + hz * hz), z: (m / 3) * (hx * hx + hy * hy) },
-      { x: 0, y: 0, z: 0, w: 1 }, true,
-    );
+    this.applyMass();
 
     this.controller = world.createVehicleController(this.body);
     this.controller.indexUpAxis = 1;
@@ -80,6 +78,28 @@ export class Vehicle {
       this.controller.setWheelFrictionSlip(i, s.frictionSlip);
       this.controller.setWheelSideFrictionStiffness(i, s.sideFrictionStiffness);
     });
+  }
+
+  private get mass() { return this.def.mass * this.massScale; }
+
+  private applyMass() {
+    const [hx, hy, hz] = this.def.colliders[0]!.halfExtents;
+    const m = this.mass;
+    this.body.setAdditionalMassProperties(
+      m, xyz(this.def.centerOfMass),
+      { x: (m / 3) * (hy * hy + hz * hz), y: (m / 3) * (hx * hx + hz * hz), z: (m / 3) * (hx * hx + hy * hy) },
+      { x: 0, y: 0, z: 0, w: 1 }, true,
+    );
+  }
+
+  /** Heavier cars get stronger suspension and brakes so they still drive; torque decides how quick they feel. */
+  setScales(mass: number, torque: number, speed: number) {
+    this.torqueScale = torque;
+    this.speedScale = speed;
+    if (mass === this.massScale) return;
+    this.massScale = mass;
+    this.applyMass();
+    this.def.wheels.forEach((w, i) => this.lostWheels.has(i) || this.controller.setWheelMaxSuspensionForce(i, ({ ...this.def.suspension, ...w.suspension }).maxForce * mass));
   }
 
   /** Signed speed along the car's forward axis, m/s. */
@@ -98,7 +118,7 @@ export class Vehicle {
     const a = cfg.assists;
     const speed = this.speed;
     const absSpeed = Math.abs(speed);
-    const topSpeed = def.topSpeedKph / 3.6;
+    const topSpeed = (def.topSpeedKph / 3.6) * this.speedScale;
 
     // Forward/reverse intent: brake at (near) standstill engages reverse; throttle switches back.
     if (!this.reversing && input.brake > 0.1 && input.throttle < 0.1 && speed < a.reverseEngageSpeed) this.reversing = true;
@@ -119,7 +139,7 @@ export class Vehicle {
     const driven = def.wheels.filter((w) => w.drive).length;
     const limited = absSpeed > topSpeed * (this.reversing ? 0.25 : 1) || this.rpm >= def.redlineRpm - 1;
     const force = limited ? 0
-      : (torqueAt(def.torqueCurve, this.rpm) * ratio * def.finalDrive * def.efficiency) / radius / driven * drive * this.power;
+      : (torqueAt(def.torqueCurve, this.rpm) * ratio * def.finalDrive * def.efficiency) / radius / driven * drive * this.power * this.torqueScale;
 
     // Steering eases toward the target and narrows at speed.
     const maxSteer = (def.maxSteerDeg * Math.PI) / 180 * (1 - (1 - a.highSpeedSteerFactor) * Math.min(1, absSpeed / topSpeed));
@@ -127,14 +147,14 @@ export class Vehicle {
     const delta = steerTarget - this.steer;
     this.steer += Math.sign(delta) * Math.min(Math.abs(delta), a.steerSpeed * dt);
 
-    const brakeN = braking * def.brakeForce + (drive < 0.05 && braking < 0.05 ? a.coastBrake : 0);
+    const brakeN = (braking * def.brakeForce + (drive < 0.05 && braking < 0.05 ? a.coastBrake : 0)) * this.massScale;
     def.wheels.forEach((w, i) => {
       const s = { ...def.suspension, ...w.suspension };
       if (this.lostWheels.has(i)) return;
       c.setWheelEngineForce(i, w.drive ? (this.reversing ? -force : force) : 0);
       c.setWheelSteering(i, w.steer ? this.steer : 0);
       const rear = !w.steer;
-      c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce : 0));
+      c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
       c.setWheelFrictionSlip(i, input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip);
     });
     c.updateVehicle(dt);
@@ -145,7 +165,7 @@ export class Vehicle {
 
   private applyAssists(input: DriveInput, dt: number, absSpeed: number) {
     const a = this.cfg.assists;
-    const m = this.def.mass;
+    const m = this.mass;
     const q = this.body.rotation();
     const grounded = this.wheelsOnGround;
     const up = this.up;

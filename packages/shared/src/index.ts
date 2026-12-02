@@ -13,9 +13,10 @@ import voiceJson from '../../../content/config/voice.json' with { type: 'json' }
 import audioJson from '../../../content/config/audio.json' with { type: 'json' };
 import sedanJson from '../../../content/cars/placeholder-sedan/car.json' with { type: 'json' };
 import thePitJson from '../../../content/maps/the-pit/map.json' with { type: 'json' };
+import thePlateJson from '../../../content/maps/the-plate/map.json' with { type: 'json' };
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  AudioConfigSchema, VoiceConfigSchema, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  AudioConfigSchema, VoiceConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -35,7 +36,13 @@ export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJso
 
 // ponytail: content is bundled statically for now; the server-side content manifest lands with M4/M7.
 export const cars = { 'placeholder-sedan': parseConfig('cars/placeholder-sedan/car.json', CarDefSchema, sedanJson) };
-export const maps = { 'the-pit': parseConfig('maps/the-pit/map.json', MapDefSchema, thePitJson) };
+export const maps: Record<string, MapDef> = {
+  'the-pit': parseConfig('maps/the-pit/map.json', MapDefSchema, thePitJson),
+  'the-plate': parseConfig('maps/the-plate/map.json', MapDefSchema, thePlateJson),
+};
+/** The lobby map, and the map each mode plays on (first map that lists it). */
+export const LOBBY_MAP = 'the-pit';
+export const mapForMode = (mode: string) => Object.values(maps).find((m) => m.modes.includes(mode))?.id ?? LOBBY_MAP;
 export * from './events.ts';
 export * from './net.ts';
 export const packs = {

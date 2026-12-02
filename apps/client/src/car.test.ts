@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { cars, maps, physicsConfig } from '@smashhole/shared';
-import { createWorld, initRapier, type Rapier } from './sim/world.ts';
+import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { NO_INPUT } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
 import { Debris } from './debris.ts';
@@ -18,7 +18,8 @@ beforeAll(async () => { R = await initRapier(); });
 const dt = 1 / physicsConfig.fixedHz;
 
 function setup() {
-  const { world } = createWorld(R, maps['the-pit'], physicsConfig);
+  const world = createWorld(R, physicsConfig);
+  buildMapPhysics(R, world, maps['the-pit']!);
   const scene = new THREE.Scene();
   const ctx: GameCtx = { R, world, scene, effects: stubEffects, audio: stubAudio, debris: new Debris(world, scene) };
   const car = new Car(ctx, cars['placeholder-sedan'], { position: [-20, 0.8, 15], yaw: 0 });

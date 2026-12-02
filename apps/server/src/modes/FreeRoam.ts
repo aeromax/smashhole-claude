@@ -9,6 +9,7 @@ export class FreeRoam implements GameMode {
   onStart() { this.ctx.state.timeLeft = 0; this.ctx.state.arenaScale = 1; }
   onTick() { /* nothing to referee */ }
   onEvent(e: ModeEvent) {
+    if (e.type !== 'wreck') return;
     const p = this.ctx.state.players.get(e.victim);
     if (p) p.deaths++;
     const a = e.attacker && this.ctx.state.players.get(e.attacker);

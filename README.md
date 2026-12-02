@@ -15,7 +15,7 @@ pnpm lint       # eslint + typecheck
 pnpm test       # vitest
 pnpm build      # builds the client into apps/client/dist
 pnpm start      # production server: serves the built client and the game on $PORT
-pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby
+pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby, CTF steal + Sumo
 pnpm e2e:voice  # Playwright: four browsers against a local LiveKit in Docker
 ```
 
