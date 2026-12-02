@@ -80,12 +80,11 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (!p) return;
       // Keep each car's latest position/velocity: pickups, hit-claim sanity checks and who-hit-whom.
       const snap = decodeSnapshot(bytes);
-      if (snap && snap.life === p.life) {
-        // Cars are client-authoritative, but a car can't teleport within a life: drop (don't store or relay) a jump too far.
-        if (!this.plausibleMove(client.sessionId, snap.pos)) return;
-        this.ctx.cars.set(client.sessionId, { pos: snap.pos, vel: snap.vel, at: this.elapsed });
-        this.snapAt.set(client.sessionId, performance.now() / 1000);
-      }
+      // Cars are client-authoritative, but only for their current life (another life would make every client rebuild
+      // the car) and without teleporting within it: drop the rest, neither stored nor relayed.
+      if (!snap || snap.life !== p.life || !this.plausibleMove(client.sessionId, snap.pos)) return;
+      this.ctx.cars.set(client.sessionId, { pos: snap.pos, vel: snap.vel, at: this.elapsed });
+      this.snapAt.set(client.sessionId, performance.now() / 1000);
       const out = new Uint8Array(bytes.byteLength + 1);
       out[0] = p.slot;
       out.set(bytes, 1);
@@ -229,14 +228,17 @@ export class MatchRoom extends Room<{ state: MatchState }> {
 
   /**
    * Respawns start a new life (no previous position), a flip reset lifts ~1 m, and falling out of the map puts the car
-   * back at a spawn point. Anything else must be reachable at maxCarSpeed since the last accepted snapshot. A rejected
+   * back at a spawn point, so only a jump from below the map onto a spawn point is excused. Anything else must be reachable at maxCarSpeed since the last accepted snapshot. A rejected
    * jump heals itself: the allowance grows until the next snapshot is in reach.
    * ponytail: a cheat can still drive at maxCarSpeed anywhere; per-car top speeds if that matters.
    */
   private plausibleMove(id: string, pos: [number, number, number]) {
     const prev = this.ctx.cars.get(id), at = this.snapAt.get(id);
     if (!prev || at === undefined) return true;
-    if (prev.pos[1] < (maps[this.state.mapId]?.killY ?? -20) + 5) return true;
+    // Fell out of the map and was put back on a spawn point (the client does this without a new life).
+    const map = maps[this.state.mapId];
+    const nearSpawn = map?.spawns.some((sp) => Math.hypot(pos[0] - sp.position[0], pos[2] - sp.position[2]) < 5);
+    if (nearSpawn && prev.pos[1] < (map?.killY ?? -20) + 5) return true;
     const dt = performance.now() / 1000 - at;
     return Math.hypot(pos[0] - prev.pos[0], pos[1] - prev.pos[1], pos[2] - prev.pos[2]) <= netConfig.maxCarSpeed * (dt + netConfig.jumpSlackSeconds);
   }
