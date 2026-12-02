@@ -1,0 +1,17 @@
+{
+  "free-roam": { "name": "Free Roam Chaos", "respawnSeconds": 3 },
+  "derby": {
+    "name": "Classic Derby",
+    "roundSeconds": 300,
+    "shrinkAfterSeconds": 180,
+    "shrinkToScale": 0.35,
+    "creditWindowSeconds": 5,
+    "wreckPoints": 1,
+    "winPoints": 3,
+    "rounds": 3
+  },
+  "countdownSeconds": 3,
+  "roundEndSeconds": 5,
+  "resultsSeconds": 12,
+  "fireDamagePerSecond": 18
+}

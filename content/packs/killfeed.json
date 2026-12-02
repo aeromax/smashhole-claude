@@ -1,0 +1,26 @@
+{
+  "crash": [
+    { "text": "{attacker} turned {victim} into a fucking pancake", "rating": "filthy" },
+    { "text": "{attacker} T-boned {victim}'s whole bloodline", "rating": "crude" },
+    { "text": "{attacker} rearranged {victim}'s face and fenders", "rating": "crude" },
+    { "text": "{attacker} sent {victim} to the scrapyard", "rating": "mild" },
+    { "text": "{attacker} filed {victim} under 'total loss'", "rating": "mild" }
+  ],
+  "fire": [
+    { "text": "{attacker} cooked {victim} medium-well", "rating": "crude" },
+    { "text": "{victim} roasted like a shitty marshmallow", "rating": "filthy" },
+    { "text": "{victim} found out the fire wall is, in fact, hot", "rating": "mild" }
+  ],
+  "suicide": [
+    { "text": "{victim} committed vehicular suicide. Again.", "rating": "crude" },
+    { "text": "{victim} lost a fight with a wall. The wall didn't even try.", "rating": "mild" },
+    { "text": "{victim} fucked themselves, no help needed", "rating": "filthy" }
+  ],
+  "engine": [
+    { "text": "{victim}'s engine finally gave up on them", "rating": "mild" },
+    { "text": "{victim}'s engine shat the bed", "rating": "crude" }
+  ],
+  "fall": [
+    { "text": "{victim} drove off the edge of the known world", "rating": "mild" }
+  ]
+}

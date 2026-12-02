@@ -9,6 +9,7 @@ import type { Effects, Emitter } from './vfx/effects.ts';
 import type { GameAudio } from './audio.ts';
 import type { Debris } from './debris.ts';
 import { spawnRagdoll, type Ragdoll } from './ragdoll.ts';
+import type { Pose } from './net/interp.ts';
 
 export interface GameCtx { R: Rapier; world: RAPIER.World; scene: THREE.Scene; effects: Effects; audio: GameAudio; debris: Debris }
 
@@ -22,6 +23,13 @@ export class Car {
   readonly id: string;
   readonly states = new Map<string, PartState>();
   readonly def: CarDef;
+  readonly life: number;
+  readonly remote: boolean;
+  /** Remote cars: latest interpolated pose, drives wheels and the kinematic body. */
+  remotePose?: Pose;
+  wreckCause: 'crash' | 'fire' | 'engine' | 'fall' | null = null;
+  /** Last remote player that hit this (local) car, for attackerId. */
+  lastAttacker: string | null = null;
   fuse: number | null = null;
   wrecked = false;
   wreckAge = 0;
@@ -36,17 +44,21 @@ export class Car {
   private time = 0;
   private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; light: THREE.PointLight };
 
-  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, id = 'local') {
+  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string } = {}) {
     this.ctx = ctx;
     this.def = def;
-    this.id = id;
+    this.id = opts.id ?? 'local';
+    this.life = opts.life ?? 0;
+    this.remote = opts.remote ?? false;
     this.vehicle = new Vehicle(ctx.R, ctx.world, def, physicsConfig, spawn);
+    // Remote cars are kinematic here: they push us, we can't push them (their owner decides).
+    if (this.remote) this.vehicle.body.setBodyType(ctx.R.RigidBodyType.KinematicPositionBased, true);
     const body = this.vehicle.body;
     for (let i = 0; i < body.numColliders(); i++) {
       body.collider(i).setActiveEvents(ctx.R.ActiveEvents.CONTACT_FORCE_EVENTS);
       body.collider(i).setContactForceEventThreshold(D.scrape.minImpulse * physicsConfig.fixedHz);
     }
-    this.view = buildCarView(def);
+    this.view = buildCarView(def, opts.color);
     ctx.scene.add(this.view.root);
 
     for (const p of def.parts) {
@@ -98,10 +110,27 @@ export class Car {
     let best = '', bestD = Infinity;
     for (const [id, d] of this.partDistances(local.toArray() as Vec3)) if (d < bestD && !this.states.get(id)!.gone) { best = id; bestD = d; }
     return {
-      carId: this.id, partId: best, localPoint: local.toArray() as Vec3, localDir: dir.toArray() as Vec3,
+      carId: this.id, life: this.life, partId: best, attackerId: this.lastAttacker, localPoint: local.toArray() as Vec3, localDir: dir.toArray() as Vec3,
       magnitude: Math.min(D.deform.maxMagnitude, impulse / D.deform.impulsePerMagnitude),
-      impulse, seed: (Math.random() * 0x7fffffff) | 0, attackerId: null,
+      impulse, seed: (Math.random() * 0x7fffffff) | 0,
     };
+  }
+
+  /** Fire-wall burn as an impact event with no dent, so every client applies the same engine damage. */
+  fireImpact(damage: number): ImpactEvent {
+    const engine = this.def.parts.find((p) => p.type === 'engine')!;
+    return {
+      carId: this.id, life: this.life, partId: engine.id, attackerId: null, localPoint: engine.zone!.center, localDir: [0, -1, 0],
+      magnitude: 0, impulse: D.minImpulse + damage / (D.damagePerImpulse * this.def.toughness * D.partMultiplier.engine), seed: 0,
+    };
+  }
+
+  /** Remote car: steer the kinematic body toward the interpolated pose (call before world.step). */
+  driveRemote(pose: Pose) {
+    this.remotePose = pose;
+    const [x, y, z] = pose.pos, [qx, qy, qz, qw] = pose.rot;
+    this.vehicle.body.setNextKinematicTranslation({ x, y, z });
+    this.vehicle.body.setNextKinematicRotation({ x: qx, y: qy, z: qz, w: qw });
   }
 
   private partDistances(p: Vec3): [string, number][] {
@@ -142,14 +171,15 @@ export class Car {
     const world = this.localToWorld(ev.localPoint);
     this.ctx.audio.impact(ev.impulse, world);
     if (ev.impulse > D.ejectImpulse) this.ejectDriver();
-    if (bodyWrecked([...this.states.values()], D.wreckBodyAverage)) this.wreck();
+    // Remote cars wreck when their owner says so (gameEvent), never from our own bookkeeping.
+    if (!this.remote && bodyWrecked([...this.states.values()], D.wreckBodyAverage)) this.wreck(ev.magnitude === 0 ? 'fire' : 'crash');
   }
 
   localToWorld(p: Vec3) { return v3(p).applyQuaternion(this.curr.q).add(this.curr.p); }
 
   private onDamageEvent(e: DamageEvent) {
     const fx = this.ctx.effects;
-    if (e.kind === 'engineDead') { this.fuse ??= D.engine.fuseSeconds; return; }
+    if (e.kind === 'engineDead') { if (!this.remote) this.fuse ??= D.engine.fuseSeconds; return; }
     if (e.kind === 'wheelLost') { this.loseWheel(e.part); return; }
     const pv = this.view.parts.get(e.part);
     if (!pv) return;
@@ -221,9 +251,10 @@ export class Car {
   }
 
   /** Total wreck: explosion, burning husk, driver ejected. */
-  wreck() {
+  wreck(cause: Car['wreckCause'] = 'engine') {
     if (this.wrecked) return;
     this.wrecked = true;
+    this.wreckCause ??= cause;
     this.fuse = null;
     this.vehicle.disabled = true;
     const { effects, audio, world } = this.ctx;
@@ -265,10 +296,11 @@ export class Car {
       const { pivot, camber, spin } = this.view.wheels[i]!;
       const st = this.states.get(w.part)!;
       const bent = 1 - st.health / st.maxHealth;
-      pivot.position.set(w.position[0], w.position[1] - (c.wheelSuspensionLength(i) ?? 0), w.position[2]);
-      pivot.rotation.y = c.wheelSteering(i) ?? 0;
+      const rp = this.remotePose;
+      pivot.position.set(w.position[0], w.position[1] - (rp ? rp.suspension[i] ?? 0 : c.wheelSuspensionLength(i) ?? 0), w.position[2]);
+      pivot.rotation.y = rp ? (w.steer ? rp.steer : 0) : c.wheelSteering(i) ?? 0;
       camber.rotation.z = Math.sign(w.position[0]) * bent * 0.35;
-      spin.rotation.x = c.wheelRotation(i) ?? 0;
+      spin.rotation.x = rp ? rp.wheelSpin[i] ?? 0 : c.wheelRotation(i) ?? 0;
       if (w.steer && !st.gone) bias += Math.sign(w.position[0]) * bent * D.wheelPullRad;
     });
     v.steerBias = bias;
@@ -284,7 +316,7 @@ export class Car {
       else pv.pivot.rotation.x = (pv.def.hinge === 'rear' ? -1 : 1) * wob * 0.6;
     }
 
-    const engine = [...this.states.values()].find((s) => s.type === 'engine')!;
+    const engine = this.engine;
     v.power = this.wrecked ? 0 : enginePower(engine.health, engine.maxHealth, D.engine);
     const look = this.wrecked ? 'fire' : engineVisual(engine.health, engine.maxHealth, D.engine);
     const burning = look === 'fire' && (!this.wrecked || this.wreckAge < D.huskSeconds - 2);
@@ -296,14 +328,14 @@ export class Car {
     const lv = v.body.linvel();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.curr.q);
     const slip = Math.abs(right.x * lv.x + right.y * lv.y + right.z * lv.z);
-    const smoking = v.wheelsOnGround >= 3 && !this.wrecked && (slip > 3.5 || (handbrake && Math.abs(v.speed) > 5));
+    const smoking = !this.remote && v.wheelsOnGround >= 3 && !this.wrecked && (slip > 3.5 || (handbrake && Math.abs(v.speed) > 5));
     for (const t of this.fx.tires) t.rate.value = smoking ? 25 + slip * 4 : 0;
 
     if (this.fuse !== null) {
       this.fuse -= dt;
       this.beepIn -= dt;
       if (this.beepIn <= 0) { this.ctx.audio.beep(this.curr.p); this.beepIn = Math.max(0.1, this.fuse / 5); }
-      if (this.fuse <= 0) this.wreck();
+      if (this.fuse <= 0) this.wreck('engine');
     }
     if (this.wrecked) this.wreckAge += dt;
     if (this.ragdoll) {
@@ -311,6 +343,14 @@ export class Car {
       this.ragdollAge += dt;
       if (this.ragdollAge > D.ragdollSeconds) { this.ragdoll.dispose(); this.ragdoll = undefined; }
     }
+  }
+
+  get engine() { return [...this.states.values()].find((s) => s.type === 'engine')!; }
+
+  /** 0..1 summary for the server's Derby timeout tiebreak. */
+  get healthFraction() {
+    const parts = [...this.states.values()].filter((s) => s.type === 'body' || s.type === 'engine');
+    return this.wrecked ? 0 : parts.reduce((a, s) => a + s.health / s.maxHealth, 0) / parts.length;
   }
 
   dispose() {

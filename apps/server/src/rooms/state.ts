@@ -1,0 +1,30 @@
+import { schema, t, type SchemaType } from '@colyseus/schema';
+
+export const Player = schema({
+  nickname: t.string(),
+  color: t.string(),
+  slot: t.uint8(),
+  ready: t.boolean(),
+  connected: t.boolean(),
+  alive: t.boolean(),
+  life: t.uint16(),   // bumps on every respawn; clients respawn their car when it changes
+  health: t.number(), // 0..1, reported by the owner, used for Derby timeouts
+  score: t.int16(),
+  wrecks: t.uint16(),
+  deaths: t.uint16(),
+}, 'Player');
+export type Player = SchemaType<typeof Player>;
+
+export const MatchState = schema({
+  players: t.map(Player),
+  hostId: t.string(),
+  phase: t.string(),   // Phase
+  mode: t.string(),    // ModeId
+  mapId: t.string(),
+  round: t.uint8(),
+  rounds: t.uint8(),
+  timeLeft: t.number(),
+  arenaScale: t.number(), // Derby fire wall: 1 = full arena
+  winnerId: t.string(),
+}, 'MatchState');
+export type MatchState = SchemaType<typeof MatchState>;

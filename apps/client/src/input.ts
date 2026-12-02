@@ -2,24 +2,26 @@ import { controlsConfig } from '@smashhole/shared';
 import type { DriveInput } from './sim/vehicle.ts';
 
 type Action = keyof typeof controlsConfig.keys;
-const keyToAction = new Map<string, Action>();
+// One key can serve several actions (arrows steer while driving and cycle targets while spectating).
+const keyToActions = new Map<string, Action[]>();
 for (const [action, codes] of Object.entries(controlsConfig.keys) as [Action, string[]][]) {
-  for (const code of codes) keyToAction.set(code, action);
+  for (const code of codes) keyToActions.set(code, [...(keyToActions.get(code) ?? []), action]);
 }
 
 const held = new Set<Action>();
 const pressed = new Set<Action>(); // edge-triggered, cleared each frame
 
+const typing = (e: Event) => e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+
 addEventListener('keydown', (e) => {
-  const action = keyToAction.get(e.code);
-  if (!action) return;
+  if (typing(e)) return;
+  const actions = keyToActions.get(e.code);
+  if (!actions) return;
   e.preventDefault();
-  if (!e.repeat) pressed.add(action);
-  held.add(action);
+  for (const a of actions) { if (!e.repeat) pressed.add(a); held.add(a); }
 });
 addEventListener('keyup', (e) => {
-  const action = keyToAction.get(e.code);
-  if (action) held.delete(action);
+  for (const a of keyToActions.get(e.code) ?? []) held.delete(a);
 });
 addEventListener('blur', () => held.clear());
 
@@ -32,6 +34,8 @@ export interface FrameInput extends DriveInput {
   horn: boolean;
   cameraPressed: boolean;
   debugPressed: boolean;
+  scoreboard: boolean;
+  spectate: -1 | 0 | 1;
   usingGamepad: boolean;
 }
 
@@ -48,6 +52,8 @@ export function pollInput(): FrameInput {
     horn: held.has('horn'),
     cameraPressed: pressed.has('camera'),
     debugPressed: pressed.has('debug'),
+    scoreboard: held.has('scoreboard'),
+    spectate: pressed.has('spectateNext') ? 1 : pressed.has('spectatePrev') ? -1 : 0,
     usingGamepad: false,
   };
   pressed.clear();

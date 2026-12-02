@@ -10,7 +10,10 @@ import { graphicsConfig, type QualityName } from '@smashhole/shared';
 export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
   renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens in the chain
   let composer: EffectComposer | undefined;
-  let quality: QualityName = graphicsConfig.default;
+  // ?quality=low|medium|high|ultra pins a preset and skips the auto-benchmark.
+  const forced = new URLSearchParams(location.search).get('quality') as QualityName | null;
+  const pinned = !!forced && graphicsConfig.order.includes(forced);
+  let quality: QualityName = pinned ? forced : graphicsConfig.default;
 
   function build(q: QualityName) {
     const p = graphicsConfig.presets[q];
@@ -40,7 +43,7 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   build(quality);
 
   // Auto-benchmark: step the preset down while the first seconds run under target.
-  let benchT = 0, frames = 0, settled = false;
+  let benchT = 0, frames = 0, settled = pinned;
   return {
     get quality() { return quality; },
     setSize(w: number, h: number) { composer!.setSize(w, h); },

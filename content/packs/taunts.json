@@ -1,0 +1,12 @@
+{
+  "respawn": [
+    { "text": "You died doing what you loved: sucking.", "rating": "crude" },
+    { "text": "Insurance has been notified. They laughed.", "rating": "mild" },
+    { "text": "Your mother is disappointed, but not surprised.", "rating": "crude" },
+    { "text": "Holy shit, that was embarrassing.", "rating": "filthy" }
+  ],
+  "spectate": [
+    { "text": "You're out. Enjoy watching better drivers.", "rating": "mild" },
+    { "text": "Dead. Sit there and think about what you did.", "rating": "crude" }
+  ]
+}

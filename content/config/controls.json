@@ -1,15 +1,48 @@
 {
   "keys": {
-    "throttle": ["KeyW", "ArrowUp"],
-    "brake": ["KeyS", "ArrowDown"],
-    "left": ["KeyA", "ArrowLeft"],
-    "right": ["KeyD", "ArrowRight"],
-    "handbrake": ["Space"],
-    "reset": ["KeyR"],
-    "camera": ["KeyC"],
-    "lookBack": ["KeyQ"],
-    "horn": ["KeyH"],
-    "debug": ["F3"]
+    "throttle": [
+      "KeyW",
+      "ArrowUp"
+    ],
+    "brake": [
+      "KeyS",
+      "ArrowDown"
+    ],
+    "left": [
+      "KeyA",
+      "ArrowLeft"
+    ],
+    "right": [
+      "KeyD",
+      "ArrowRight"
+    ],
+    "handbrake": [
+      "Space"
+    ],
+    "reset": [
+      "KeyR"
+    ],
+    "camera": [
+      "KeyC"
+    ],
+    "lookBack": [
+      "KeyQ"
+    ],
+    "horn": [
+      "KeyH"
+    ],
+    "debug": [
+      "F3"
+    ],
+    "scoreboard": [
+      "Tab"
+    ],
+    "spectatePrev": [
+      "ArrowLeft"
+    ],
+    "spectateNext": [
+      "ArrowRight"
+    ]
   },
   "gamepad": {
     "deadzone": 0.12,

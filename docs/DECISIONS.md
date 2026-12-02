@@ -40,3 +40,17 @@ Log every choice that deviates from docs/SPEC.md or settles a [builder's call]: 
 - 2026-12-01 — The chase camera is pulled in along a ray from the car so it never sits inside walls.
 - 2026-12-01 — Not done in M3, deferred: heat-haze distortion over engine fires, dirt/scorch decals on car paint, a separate debris layer under the 0.3 m fragment rule (no prefractured props yet; that's M8).
 - 2026-12-01 — HUD damage silhouette (top-down, green→red per part, gaps for missing parts) ships in M3 because it's the easiest way to read damage while testing.
+- 2026-12-02 — [builder's call] UI is plain DOM (template strings, `esc()` for every player-supplied string), not React: a handful of panels don't justify the dependency. Panels only touch the DOM when their HTML changes.
+- 2026-12-02 — Free Roam is the lobby: players drive while the lobby panel (room code, copy link, drivers, paint, ready, host mode picker) sits on top. "Ready" is informational; the host can start anytime.
+- 2026-12-02 — Room codes are the Colyseus roomId (4 letters, no I/O). `/r/CODE` joins with `joinById`; `/` creates a room and rewrites the URL.
+- 2026-12-02 — Respawns are server-driven: each player has a `life` counter in room state. A client respawns its car when the counter changes. Impacts and wreck reports carry `life`, so stale hits never dent a fresh car.
+- 2026-12-02 — No `partDetached` message: part health is deterministic from the shared impact events, so every client detaches the same parts itself. Debris motion stays local and cosmetic.
+- 2026-12-02 — The server keeps each car's impacts for its current life and sends them to late joiners, who replay them to rebuild everyone's dents.
+- 2026-12-02 — Classic Derby's fire wall is server state (`arenaScale`); the owner of a car outside it sends zero-magnitude impact events against the engine twice a second, so the burn damage stays identical on every screen.
+- 2026-12-02 — The remote-hit boost from the spec is a one-off impulse (300 ms cooldown per remote) of `remoteHitBoost × closing speed × mass`, pushing the local car away from a remote car that drives into it.
+- 2026-12-02 — Remote-car clock sync uses the smallest observed (receive − send) time, creeping up 0.5 ms per snapshot, rather than an NTP-style handshake.
+- 2026-12-02 — Car snapshots are 108-byte float32 binaries sent with `sendBytes` and relayed with `broadcastBytes`, prefixed with the sender's slot byte. The server handler must be `onMessageBytes`; a plain `onMessage` never sees them.
+- 2026-12-02 — Reconnects (30 s grace) are deferred to M10 as the spec's milestone list has them; a dropped player rejoins as new.
+- 2026-12-02 — `VITE_SERVER_PORT` overrides the dev client's game-server port, and `?quality=low|medium|high|ultra` pins a graphics preset; both exist so the Playwright test can run its own 150 ms-latency server at low cost.
+- 2026-12-02 — The Playwright smoke test runs locally (`pnpm e2e`), not in CI: it needs two browsers with WebGL, and under software rendering the sim runs below real time. It launches one browser per player because a background page in a shared browser is throttled to a few frames a second.
+- 2026-12-02 — Kill-feed verbs and respawn/spectate taunts live in `content/packs/killfeed.json` and `taunts.json` with filth ratings. The filth-level picker itself arrives in M9; the default is `filthy`.
