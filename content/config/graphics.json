@@ -1,0 +1,13 @@
+{
+  "presets": {
+    "low": { "pixelRatio": 0.75, "shadowMapSize": 1024, "ao": "off", "bloom": false },
+    "medium": { "pixelRatio": 1, "shadowMapSize": 2048, "ao": "off", "bloom": true },
+    "high": { "pixelRatio": 1, "shadowMapSize": 2048, "ao": "Performance", "bloom": true },
+    "ultra": { "pixelRatio": 2, "shadowMapSize": 4096, "ao": "High", "bloom": true }
+  },
+  "order": ["low", "medium", "high", "ultra"],
+  "default": "ultra",
+  "benchmarkSeconds": 3,
+  "targetFps": 55,
+  "cameraClearance": 0.35
+}

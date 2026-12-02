@@ -54,8 +54,9 @@ export const ControlsConfigSchema = z.object({
 
 export const AudioConfigSchema = z.object({
   master: z.number().min(0).max(1),
+  buses: z.object({ sfx: z.number().min(0), engine: z.number().min(0), announcer: z.number().min(0), voice: z.number().min(0) }),
+  impact: z.object({ minImpulse: positive, fullImpulse: positive, refDistance: positive, maxDistance: positive }),
   engine: z.object({
-    volume: z.number().min(0).max(1),
     cylinders: z.number().int().positive(),
     idleLoad: z.number().min(0).max(1),
     cutoffBase: positive,
@@ -63,6 +64,43 @@ export const AudioConfigSchema = z.object({
     smoothing: positive,
   }),
 });
+
+export const PartTypeSchema = z.enum(['body', 'hood', 'trunk', 'door', 'bumper', 'fender', 'spoiler', 'glass', 'wheel', 'light', 'engine']);
+const byPartType = <T extends z.ZodType>(v: T) => z.object(Object.fromEntries(PartTypeSchema.options.map((k) => [k, v])) as Record<z.infer<typeof PartTypeSchema>, T>);
+
+export const DamageConfigSchema = z.object({
+  minImpulse: positive,
+  damagePerImpulse: positive,
+  partMultiplier: byPartType(z.number().min(0)),
+  defaultHealth: byPartType(positive),
+  deform: z.object({ baseRadius: positive, depthPerMagnitude: positive, noise: z.number().min(0).max(1), impulsePerMagnitude: positive, maxMagnitude: positive, segmentSize: positive }),
+  spreadRadiusFactor: positive,
+  engine: z.object({ powerLossBelow: positive, smokeBelow: positive, blackSmokeBelow: positive, fireBelow: positive, fuseSeconds: positive }),
+  wreckBodyAverage: z.number().min(0).max(1),
+  wheelPullRad: z.number().min(0),
+  ejectImpulse: positive,
+  slowmo: z.object({ impulse: positive, seconds: positive, timeScale: positive }),
+  scrape: z.object({ minImpulse: positive, minSpeed: positive }),
+  respawnSeconds: positive,
+  huskSeconds: positive,
+  debrisSeconds: positive,
+  ragdollSeconds: positive,
+  maxDynamicBodies: z.number().int().positive(),
+  explosion: z.object({ radius: positive, impulse: positive, upwardBias: z.number(), shakeSeconds: positive, shakeAmount: positive }),
+});
+export type DamageConfig = z.infer<typeof DamageConfigSchema>;
+
+const preset = z.object({ pixelRatio: positive, shadowMapSize: z.number().int().positive(), ao: z.enum(['off', 'Performance', 'Low', 'Medium', 'High', 'Ultra']), bloom: z.boolean() });
+export const GraphicsConfigSchema = z.object({
+  presets: z.object({ low: preset, medium: preset, high: preset, ultra: preset }),
+  order: z.array(z.enum(['low', 'medium', 'high', 'ultra'])),
+  default: z.enum(['low', 'medium', 'high', 'ultra']),
+  benchmarkSeconds: positive,
+  targetFps: positive,
+  cameraClearance: positive,
+});
+export type GraphicsConfig = z.infer<typeof GraphicsConfigSchema>;
+export type QualityName = GraphicsConfig['default'];
 
 export const RatingSchema = z.enum(['mild', 'crude', 'filthy']);
 
@@ -100,8 +138,17 @@ export const CarDefSchema = z.object({
   toughness: positive,
   horn: z.string(),
   paintColor: z.string(),
-  // Placeholder body until Car Prep (M7) produces real car.glb files.
-  body: z.object({ size: vec3, cabin: vec3, cabinOffset: z.number() }),
+  // Placeholder geometry until Car Prep (M7) produces car.glb: every visible part is a segmented box.
+  interior: z.object({ center: vec3, size: vec3 }),
+  parts: z.array(z.object({
+    id: z.string(),
+    type: PartTypeSchema,
+    health: positive.optional(),
+    maxCrush: z.number().min(0),
+    hinge: z.enum(['front', 'rear']).optional(),
+    box: z.object({ center: vec3, size: vec3, rotX: z.number().optional() }).optional(),
+    zone: z.object({ center: vec3, radius: positive }).optional(),
+  })).min(1),
   colliders: z.array(z.object({ type: z.literal('box'), halfExtents: vec3, offset: vec3 })).min(1),
   suspension,
   wheels: z.array(z.object({

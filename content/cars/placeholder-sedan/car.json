@@ -4,12 +4,43 @@
   "blurb": "A box with ambition. Previous owner: a crash test.",
   "rating": "mild",
   "mass": 1300,
-  "centerOfMass": [0, -0.25, 0.05],
+  "centerOfMass": [
+    0,
+    -0.25,
+    0.05
+  ],
   "drivetrain": "RWD",
-  "torqueCurve": [[900, 150], [2500, 210], [4500, 245], [6000, 220], [6800, 170]],
+  "torqueCurve": [
+    [
+      900,
+      150
+    ],
+    [
+      2500,
+      210
+    ],
+    [
+      4500,
+      245
+    ],
+    [
+      6000,
+      220
+    ],
+    [
+      6800,
+      170
+    ]
+  ],
   "idleRpm": 900,
   "redlineRpm": 6800,
-  "gears": [3.3, 2.05, 1.45, 1.1, 0.88],
+  "gears": [
+    3.3,
+    2.05,
+    1.45,
+    1.1,
+    0.88
+  ],
   "reverseRatio": 3.2,
   "finalDrive": 3.9,
   "shiftUpRpm": 6300,
@@ -21,8 +52,21 @@
   "toughness": 1,
   "horn": "default",
   "paintColor": "#c8321e",
-  "body": { "size": [1.9, 0.75, 4.5], "cabin": [1.6, 0.55, 2.2], "cabinOffset": -0.2 },
-  "colliders": [{ "type": "box", "halfExtents": [0.95, 0.4, 2.25], "offset": [0, 0.15, 0] }],
+  "colliders": [
+    {
+      "type": "box",
+      "halfExtents": [
+        0.95,
+        0.4,
+        2.25
+      ],
+      "offset": [
+        0,
+        0.15,
+        0
+      ]
+    }
+  ],
   "suspension": {
     "restLength": 0.35,
     "maxTravel": 0.3,
@@ -34,9 +78,441 @@
     "sideFrictionStiffness": 1
   },
   "wheels": [
-    { "part": "wheel_FL", "position": [-0.82, -0.05, 1.42], "radius": 0.34, "steer": true, "drive": false },
-    { "part": "wheel_FR", "position": [0.82, -0.05, 1.42], "radius": 0.34, "steer": true, "drive": false },
-    { "part": "wheel_RL", "position": [-0.82, -0.05, -1.38], "radius": 0.34, "steer": false, "drive": true },
-    { "part": "wheel_RR", "position": [0.82, -0.05, -1.38], "radius": 0.34, "steer": false, "drive": true }
-  ]
+    {
+      "part": "wheel_FL",
+      "position": [
+        -0.82,
+        -0.05,
+        1.42
+      ],
+      "radius": 0.34,
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_FR",
+      "position": [
+        0.82,
+        -0.05,
+        1.42
+      ],
+      "radius": 0.34,
+      "steer": true,
+      "drive": false
+    },
+    {
+      "part": "wheel_RL",
+      "position": [
+        -0.82,
+        -0.05,
+        -1.38
+      ],
+      "radius": 0.34,
+      "steer": false,
+      "drive": true
+    },
+    {
+      "part": "wheel_RR",
+      "position": [
+        0.82,
+        -0.05,
+        -1.38
+      ],
+      "radius": 0.34,
+      "steer": false,
+      "drive": true
+    }
+  ],
+  "parts": [
+    {
+      "id": "body_front",
+      "type": "body",
+      "maxCrush": 0.45,
+      "box": {
+        "center": [
+          0,
+          0,
+          1.6
+        ],
+        "size": [
+          1.86,
+          0.5,
+          1.3
+        ]
+      }
+    },
+    {
+      "id": "body_rear",
+      "type": "body",
+      "maxCrush": 0.4,
+      "box": {
+        "center": [
+          0,
+          0,
+          -1.75
+        ],
+        "size": [
+          1.86,
+          0.5,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": "body_left",
+      "type": "body",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          0.88,
+          -0.05,
+          -0.15
+        ],
+        "size": [
+          0.1,
+          0.4,
+          2.2
+        ]
+      }
+    },
+    {
+      "id": "body_right",
+      "type": "body",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          -0.88,
+          -0.05,
+          -0.15
+        ],
+        "size": [
+          0.1,
+          0.4,
+          2.2
+        ]
+      }
+    },
+    {
+      "id": "roof",
+      "type": "body",
+      "maxCrush": 0.35,
+      "box": {
+        "center": [
+          0,
+          1.16,
+          -0.18
+        ],
+        "size": [
+          1.66,
+          0.07,
+          1.75
+        ]
+      }
+    },
+    {
+      "id": "hood",
+      "type": "hood",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          0,
+          0.28,
+          1.6
+        ],
+        "size": [
+          1.8,
+          0.06,
+          1.25
+        ]
+      },
+      "hinge": "rear"
+    },
+    {
+      "id": "trunk",
+      "type": "trunk",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          0,
+          0.28,
+          -1.75
+        ],
+        "size": [
+          1.8,
+          0.06,
+          0.95
+        ]
+      },
+      "hinge": "front"
+    },
+    {
+      "id": "bumper_F",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          0,
+          -0.1,
+          2.33
+        ],
+        "size": [
+          1.96,
+          0.28,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": "bumper_R",
+      "type": "bumper",
+      "maxCrush": 0.3,
+      "box": {
+        "center": [
+          0,
+          -0.1,
+          -2.33
+        ],
+        "size": [
+          1.96,
+          0.28,
+          0.16
+        ]
+      }
+    },
+    {
+      "id": "door_FL",
+      "type": "door",
+      "maxCrush": 0.25,
+      "box": {
+        "center": [
+          0.9,
+          0.35,
+          0.4
+        ],
+        "size": [
+          0.08,
+          0.6,
+          1.1
+        ]
+      },
+      "hinge": "front"
+    },
+    {
+      "id": "door_FR",
+      "type": "door",
+      "maxCrush": 0.25,
+      "box": {
+        "center": [
+          -0.9,
+          0.35,
+          0.4
+        ],
+        "size": [
+          0.08,
+          0.6,
+          1.1
+        ]
+      },
+      "hinge": "front"
+    },
+    {
+      "id": "door_RL",
+      "type": "door",
+      "maxCrush": 0.25,
+      "box": {
+        "center": [
+          0.9,
+          0.35,
+          -0.72
+        ],
+        "size": [
+          0.08,
+          0.6,
+          1.06
+        ]
+      },
+      "hinge": "front"
+    },
+    {
+      "id": "door_RR",
+      "type": "door",
+      "maxCrush": 0.25,
+      "box": {
+        "center": [
+          -0.9,
+          0.35,
+          -0.72
+        ],
+        "size": [
+          0.08,
+          0.6,
+          1.06
+        ]
+      },
+      "hinge": "front"
+    },
+    {
+      "id": "glass_front",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "box": {
+        "center": [
+          0,
+          0.88,
+          0.8
+        ],
+        "size": [
+          1.6,
+          0.52,
+          0.05
+        ],
+        "rotX": 0.55
+      }
+    },
+    {
+      "id": "glass_rear",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "box": {
+        "center": [
+          0,
+          0.88,
+          -1.17
+        ],
+        "size": [
+          1.6,
+          0.5,
+          0.05
+        ],
+        "rotX": -0.5
+      }
+    },
+    {
+      "id": "glass_left",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "box": {
+        "center": [
+          0.82,
+          0.9,
+          -0.18
+        ],
+        "size": [
+          0.05,
+          0.44,
+          1.7
+        ]
+      }
+    },
+    {
+      "id": "glass_right",
+      "type": "glass",
+      "maxCrush": 0.15,
+      "box": {
+        "center": [
+          -0.82,
+          0.9,
+          -0.18
+        ],
+        "size": [
+          0.05,
+          0.44,
+          1.7
+        ]
+      }
+    },
+    {
+      "id": "light_FL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "box": {
+        "center": [
+          0.62,
+          0.1,
+          2.26
+        ],
+        "size": [
+          0.42,
+          0.14,
+          0.04
+        ]
+      }
+    },
+    {
+      "id": "light_FR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "box": {
+        "center": [
+          -0.62,
+          0.1,
+          2.26
+        ],
+        "size": [
+          0.42,
+          0.14,
+          0.04
+        ]
+      }
+    },
+    {
+      "id": "light_RL",
+      "type": "light",
+      "maxCrush": 0.1,
+      "box": {
+        "center": [
+          0.62,
+          0.1,
+          -2.26
+        ],
+        "size": [
+          0.42,
+          0.14,
+          0.04
+        ]
+      }
+    },
+    {
+      "id": "light_RR",
+      "type": "light",
+      "maxCrush": 0.1,
+      "box": {
+        "center": [
+          -0.62,
+          0.1,
+          -2.26
+        ],
+        "size": [
+          0.42,
+          0.14,
+          0.04
+        ]
+      }
+    },
+    {
+      "id": "engine",
+      "type": "engine",
+      "maxCrush": 0,
+      "zone": {
+        "center": [
+          0,
+          0.05,
+          1.45
+        ],
+        "radius": 0.9
+      }
+    }
+  ],
+  "interior": {
+    "center": [
+      0,
+      0.6,
+      -0.2
+    ],
+    "size": [
+      1.6,
+      0.55,
+      2.0
+    ]
+  }
 }

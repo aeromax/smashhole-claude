@@ -27,6 +27,13 @@ export class Vehicle {
   rpm: number;
   steer = 0;
   throttleOut = 0;
+  /** Engine power multiplier from damage (1 = healthy). */
+  power = 1;
+  /** Constant steering offset from bent wheels, radians. */
+  steerBias = 0;
+  /** Wrecked cars ignore input. */
+  disabled = false;
+  readonly lostWheels = new Set<number>();
   private stuckTime = 0;
   private cooldown = 0;
   private readonly world: RAPIER.World;
@@ -85,7 +92,8 @@ export class Vehicle {
   }
 
   /** Apply driver input and assists for one fixed step. Call before world.step(). */
-  step(input: DriveInput, dt: number) {
+  step(rawInput: DriveInput, dt: number) {
+    const input = this.disabled ? { ...NO_INPUT, brake: 0.3 } : rawInput;
     const { def, cfg, controller: c } = this;
     const a = cfg.assists;
     const speed = this.speed;
@@ -111,17 +119,18 @@ export class Vehicle {
     const driven = def.wheels.filter((w) => w.drive).length;
     const limited = absSpeed > topSpeed * (this.reversing ? 0.25 : 1) || this.rpm >= def.redlineRpm - 1;
     const force = limited ? 0
-      : (torqueAt(def.torqueCurve, this.rpm) * ratio * def.finalDrive * def.efficiency) / radius / driven * drive;
+      : (torqueAt(def.torqueCurve, this.rpm) * ratio * def.finalDrive * def.efficiency) / radius / driven * drive * this.power;
 
     // Steering eases toward the target and narrows at speed.
     const maxSteer = (def.maxSteerDeg * Math.PI) / 180 * (1 - (1 - a.highSpeedSteerFactor) * Math.min(1, absSpeed / topSpeed));
-    const steerTarget = -input.steer * maxSteer;
+    const steerTarget = -input.steer * maxSteer + this.steerBias;
     const delta = steerTarget - this.steer;
     this.steer += Math.sign(delta) * Math.min(Math.abs(delta), a.steerSpeed * dt);
 
     const brakeN = braking * def.brakeForce + (drive < 0.05 && braking < 0.05 ? a.coastBrake : 0);
     def.wheels.forEach((w, i) => {
       const s = { ...def.suspension, ...w.suspension };
+      if (this.lostWheels.has(i)) return;
       c.setWheelEngineForce(i, w.drive ? (this.reversing ? -force : force) : 0);
       c.setWheelSteering(i, w.steer ? this.steer : 0);
       const rear = !w.steer;
@@ -188,6 +197,18 @@ export class Vehicle {
     this.stuckTime = 0;
     this.reversing = false;
     this.gear = 0;
+  }
+
+  /** A detached wheel: the ray no longer reaches the ground, so that corner drags on the chassis. */
+  loseWheel(i: number) {
+    this.lostWheels.add(i);
+    const c = this.controller;
+    c.setWheelRadius(i, 0.02);
+    c.setWheelSuspensionRestLength(i, 0.02);
+    c.setWheelMaxSuspensionTravel(i, 0.01);
+    c.setWheelEngineForce(i, 0);
+    c.setWheelBrake(i, 0);
+    c.setWheelFrictionSlip(i, 0);
   }
 
   get position(): Vec3 { return vec(this.body.translation()); }
