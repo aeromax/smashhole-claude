@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, encodeSnapshot, modesConfig, serverConfig, type GameEvent, type Vec3 } from '@smashhole/shared';
+import { MSG, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type GameEvent, type Vec3 } from '@smashhole/shared';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { NodeIO } from '@gltf-transform/core';
@@ -124,6 +124,22 @@ describe('mode arbitration over the wire', () => {
     expect(host.state.holderId).not.toBe(p0.sessionId);
     for (const r of rooms) await r.leave();
   }, 20000);
+
+  it('drops a car snapshot that teleports, but not a flip reset or a fall back to spawn', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    const b = await new Client(url).joinById(a.roomId, {});
+    const seen: number[] = [];
+    b.onMessage(MSG.snapshot, (bytes: Uint8Array) => seen.push(decodeSnapshot(bytes.subarray(1))!.pos[0]));
+    for (const r of [a, b]) { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.gameEvent, () => {}); }
+    await until(() => a.state.players.size === 2);
+    snap(a, [0, 1, 0]); await wait(50);
+    snap(a, [400, 1, 0]); await wait(50); // teleport across the map: dropped
+    snap(a, [1, 2.2, 0]); await wait(50); // flip reset lifts it in place: kept
+    await wait(300); snap(a, [2, -30, 0]); await wait(300); // falls out of the map...
+    snap(a, [300, 1, 0]); await wait(100); // ...and is put back at a spawn point: kept
+    expect(seen).toEqual([0, 1, 2, 300]);
+    await a.leave(); await b.leave();
+  });
 
   it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {
     const a = await new Client(url).create(serverConfig.roomName, {});
