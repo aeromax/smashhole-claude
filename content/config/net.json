@@ -4,5 +4,7 @@
   "maxExtrapolateMs": 250,
   "rateLimitFactor": 2,
   "remoteHitBoost": 0.35,
-  "simulatedLatencyMs": 0
+  "simulatedLatencyMs": 0,
+  "maxCarSpeed": 100,
+  "jumpSlackSeconds": 0.2
 }

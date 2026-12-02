@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, encodeSnapshot, modesConfig, serverConfig, type GameEvent, type Vec3 } from '@smashhole/shared';
+import { MSG, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type Vec3 } from '@smashhole/shared';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { NodeIO } from '@gltf-transform/core';
@@ -86,10 +86,11 @@ describe('server', () => {
 });
 
 describe('mode arbitration over the wire', () => {
-  const snap = (r: Room, pos: Vec3, vel: Vec3 = [0, 0, 0]) => r.sendBytes(MSG.snapshot, encodeSnapshot({
-    seq: 0, time: 0, life: r.state.players.get(r.sessionId)!.life, pos, rot: [0, 0, 0, 1], vel, angVel: [0, 0, 0],
+  const base: CarSnapshot = {
+    seq: 0, time: 0, life: 0, pos: [0, 0, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], angVel: [0, 0, 0],
     steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [0, 0, 0, 0], suspension: [0, 0, 0, 0],
-  }));
+  };
+  const snap = (r: Room, pos: Vec3, vel: Vec3 = [0, 0, 0]) => r.sendBytes(MSG.snapshot, encodeSnapshot({ ...base, life: r.state.players.get(r.sessionId)!.life, pos, vel }));
 
   it('4 players in CTF: three simultaneous rams on the carrier award the flag once; far-away claims are ignored', async () => {
     const host = await new Client(url).create(serverConfig.roomName, { nickname: 'P0' });
@@ -124,6 +125,24 @@ describe('mode arbitration over the wire', () => {
     expect(host.state.holderId).not.toBe(p0.sessionId);
     for (const r of rooms) await r.leave();
   }, 20000);
+
+  it('drops a car snapshot that teleports, but not a flip reset or a fall back to spawn', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    const b = await new Client(url).joinById(a.roomId, {});
+    const seen: number[] = [];
+    b.onMessage(MSG.snapshot, (bytes: Uint8Array) => seen.push(decodeSnapshot(bytes.subarray(1))!.pos[0]));
+    for (const r of [a, b]) { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.gameEvent, () => {}); }
+    await until(() => a.state.players.size === 2);
+    snap(a, [0, 1, 0]); await wait(50);
+    snap(a, [400, 1, 0]); await wait(50); // teleport across the map: dropped
+    snap(a, [1, 2.2, 0]); await wait(50); // flip reset lifts it in place: kept
+    await wait(300); snap(a, [2, -30, 0]); await wait(300); // falls out of the map...
+    snap(a, [300, 1, 0]); await wait(50); // ...somewhere that isn't a spawn point: dropped
+    snap(a, [44, 1, 0]); await wait(50); // ...back on The Pit's first spawn point: kept
+    a.sendBytes(MSG.snapshot, encodeSnapshot({ ...base, life: 99, pos: [45, 1, 0] })); await wait(100); // another life: dropped
+    expect(seen).toEqual([0, 1, 2, 44]);
+    await a.leave(); await b.leave();
+  });
 
   it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {
     const a = await new Client(url).create(serverConfig.roomName, {});

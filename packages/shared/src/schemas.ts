@@ -131,6 +131,8 @@ export const ModesConfigSchema = z.object({
 export const NetConfigSchema = z.object({
   snapshotHz: positive, interpDelayMs: z.number().min(0), maxExtrapolateMs: z.number().min(0),
   rateLimitFactor: positive, remoteHitBoost: z.number().min(0), simulatedLatencyMs: z.number().min(0),
+  /** Server drops a car snapshot that moved further than maxCarSpeed (m/s) × (time since its last one + jumpSlackSeconds). */
+  maxCarSpeed: positive, jumpSlackSeconds: z.number().min(0),
 });
 export type ModesConfig = z.infer<typeof ModesConfigSchema>;
 export type NetConfig = z.infer<typeof NetConfigSchema>;
