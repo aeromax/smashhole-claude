@@ -1,0 +1,8 @@
+{
+  "chase": { "distance": 6.5, "height": 2.4, "lookHeight": 1.1, "lag": 7 },
+  "far": { "distance": 11, "height": 4.2, "lookHeight": 1.2, "lag": 5 },
+  "hood": { "offset": [0, 1.25, 0.4] },
+  "fov": { "min": 62, "max": 82, "atKph": 170 },
+  "near": 0.1,
+  "far_plane": 600
+}

@@ -1,0 +1,23 @@
+{
+  "fixedHz": 60,
+  "maxStepsPerFrame": 5,
+  "gravity": -9.81,
+  "assists": {
+    "steerSpeed": 2.6,
+    "highSpeedSteerFactor": 0.3,
+    "antiRoll": 1.6,
+    "airControl": 2.2,
+    "downforce": 2.5,
+    "handbrakeRearGrip": 0.35,
+    "handbrakeForce": 40,
+    "coastBrake": 3,
+    "reverseEngageSpeed": 1.2
+  },
+  "reset": {
+    "stuckSeconds": 2,
+    "stuckSpeed": 1,
+    "upsideDownDot": 0.3,
+    "cooldownSeconds": 5,
+    "liftHeight": 1.2
+  }
+}
