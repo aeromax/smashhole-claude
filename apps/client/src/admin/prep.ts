@@ -361,6 +361,26 @@ export function detectWheels(m: Model): WheelInfo[] {
   return out;
 }
 
+/** A wheel's centre: the admin's clicked override if there is one, else the detected one. */
+export const wheelCenter = (w: WheelInfo, s: Pick<Settings, 'wheelCenter'>) => {
+  const o = s.wheelCenter[w.id];
+  return o ? new THREE.Vector3(...o) : w.center;
+};
+
+/**
+ * The centre for a click on a wheel's face: y and z from the click, x halfway across the tyre on the clicked side
+ * (vertices of `piece` within `radius` of the click in the y-z plane), so a piece holding the whole axle still works.
+ */
+export function wheelCenterAt(m: Model, piece: number, hit: THREE.Vector3, radius: number) {
+  let lo = Infinity, hi = -Infinity;
+  for (const t of trisOf(m, piece)) for (let k = 0; k < 3; k++) {
+    const i = m.index[t * 3 + k]! * 3, x = m.pos[i]!;
+    if (Math.sign(x) !== Math.sign(hit.x) || Math.hypot(m.pos[i + 1]! - hit.y, m.pos[i + 2]! - hit.z) > radius) continue;
+    lo = Math.min(lo, x); hi = Math.max(hi, x);
+  }
+  return new THREE.Vector3(lo <= hi ? (lo + hi) / 2 : hit.x, hit.y, hit.z);
+}
+
 // ---- Physics + build --------------------------------------------------------------------------------------------
 
 /** Convex hulls along the car: z-slabs of the non-wheel geometry, each reduced to its 26-direction extreme points. */
@@ -405,6 +425,8 @@ export interface Settings {
   engine: 'front' | 'mid' | 'rear'; horn: string; paintMaterial: string; paintColor: string;
   /** Per wheel id: radius override. */
   wheelRadius: Record<string, number>;
+  /** Per wheel id: centre override in car space, clicked on the model in step 4. */
+  wheelCenter: Record<string, [number, number, number]>;
 }
 
 const MAX_CRUSH: Record<string, number> = { body: 0.4, hood: 0.3, trunk: 0.3, door: 0.25, bumper: 0.3, fender: 0.3, spoiler: 0.3, glass: 0.15, light: 0.1 };
@@ -432,7 +454,7 @@ export function defaultSettings(m: Model, preset: PresetName = 'Sedan'): Setting
     id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude', preset,
     mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph,
     centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default',
-    paintMaterial: paint?.name ?? '', paintColor: '#c8321e', wheelRadius: {},
+    paintMaterial: paint?.name ?? '', paintColor: '#c8321e', wheelRadius: {}, wheelCenter: {},
   };
 }
 
@@ -442,6 +464,7 @@ export function defaultSettings(m: Model, preset: PresetName = 'Sedan'): Setting
  */
 export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Scene } {
   const wheels = detectWheels(m);
+  for (const w of wheels) w.center = wheelCenter(w, s);
   if (wheels.length < 4 || wheels.length > 6) throw new Error(`Need 4–6 wheels, found ${wheels.length}. Tag the wheel pieces.`);
   const wheelOf = new Map(wheels.map((w) => [w.piece, w]));
   const car = bounds(m);

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importScene, livePieces, newPiece, type Model } from './prep.ts';
+import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importScene, livePieces, merge, newPiece, wheelCenterAt, type Model } from './prep.ts';
 
 async function load(id: string): Promise<Model> {
   const buf = readFileSync(new URL(`../../../../content/sources/${id}.glb`, import.meta.url));
@@ -57,6 +57,39 @@ describe('Car Prep pipeline', () => {
       o.geometry.computeBoundingBox();
       expect(o.geometry.boundingBox!.getCenter(new THREE.Vector3()).length()).toBeLessThan(0.02); // centred for spinning
     }
+  });
+
+  it('a clicked wheel centre overrides the detected one in car.json and the wheel mesh, and survives re-detect', async () => {
+    const m = await load('shitbox');
+    autoOrient(m, 3.9);
+    autoSplit(m);
+    autoTag(m);
+    const auto = detectWheels(m).find((w) => w.id === 'wheel_FL')!.center;
+    const s = { ...defaultSettings(m, 'Shitbox'), id: 'shitbox' };
+    const at = auto.clone().add(new THREE.Vector3(0.03, 0.05, 0.1));
+    s.wheelCenter.wheel_FL = at.toArray();
+    detectWheels(m); // "Detect wheels" again
+    const { def, scene } = buildCar(m, s);
+    const w = def.wheels.find((x) => x.part === 'wheel_FL')!;
+    expect(w.position[0]).toBeCloseTo(at.x, 3);
+    expect(w.position[1]).toBeCloseTo(at.y + def.suspension.restLength * SAG, 3);
+    expect(w.position[2]).toBeCloseTo(at.z, 3);
+    const g = (scene.getObjectByName('wheel_FL') as THREE.Mesh).geometry;
+    g.computeBoundingBox();
+    expect(g.boundingBox!.getCenter(new THREE.Vector3()).add(at).distanceTo(auto)).toBeLessThan(1e-4); // mesh pivots on the override
+  });
+
+  it('wheelCenterAt puts x mid-tyre on the clicked side, even when one piece is the whole axle', async () => {
+    const m = await load('shitbox');
+    autoOrient(m, 3.9);
+    autoSplit(m);
+    autoTag(m);
+    const ws = detectWheels(m);
+    const fl = ws.find((w) => w.id === 'wheel_FL')!, fr = ws.find((w) => w.id === 'wheel_FR')!;
+    merge(m, fl.piece, [fr.piece]); // a model that ships the front axle as one mesh
+    const hitOnHub = fl.center.clone().setX(fl.center.x + 0.08);
+    const c = wheelCenterAt(m, fl.piece, hitOnHub, fl.radius);
+    expect(c.distanceTo(fl.center)).toBeLessThan(0.01);
   });
 
   it('paint-split moves triangles into a new tagged part', async () => {
