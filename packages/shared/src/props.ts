@@ -40,6 +40,10 @@ export const PropsConfigSchema = z.object({
   strikeBonus: z.number().min(0),
   /** The server ignores a break report from a car further than this from the prop. */
   maxBreakDistance: positive,
+  /** Ownership goes only to a player whose car is this close to the prop (covers props thrown by their explosions). */
+  maxOwnDistance: positive,
+  /** A reported prop pose that moved faster than this (m/s) since the last accepted one is dropped. */
+  maxPropSpeed: positive,
 });
 export type PropsConfig = z.infer<typeof PropsConfigSchema>;
 export type PropType = z.infer<typeof PropTypeSchema>;

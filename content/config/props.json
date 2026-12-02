@@ -36,5 +36,7 @@
   "pieceSpeed": 6,
   "padCooldownSeconds": 2,
   "strikeBonus": 25000,
-  "maxBreakDistance": 15
+  "maxBreakDistance": 15,
+  "maxOwnDistance": 40,
+  "maxPropSpeed": 60
 }

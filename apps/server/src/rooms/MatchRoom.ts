@@ -1,7 +1,7 @@
 import { Room, type Client } from '@colyseus/core';
 import {
   DEFAULT_CAR, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, WreckedSchema,
-  decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
+  damageConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
   type GameEvent, type ImpactEvent, type ModeId, type Phase, type WreckedMsg,
 } from '@smashhole/shared';
 import { MatchState, Player } from './state.ts';
@@ -114,7 +114,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (ev.attackerId && this.state.players.has(ev.attackerId)) {
         this.ctx.lastHit.set(client.sessionId, { attacker: ev.attackerId, at: this.elapsed });
         this.contact(client.sessionId, ev.attackerId, ev.impulse);
-        if (this.state.phase === 'playing') this.mode.onDamage?.(client.sessionId, ev.attackerId, ev.impulse);
+        if (this.state.phase === 'playing') this.damage(client.sessionId, ev.attackerId, ev.impulse);
       }
       this.broadcast(MSG.impact, ev, { except: client });
     });
@@ -242,6 +242,9 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const attacker = hit && this.elapsed - hit.at <= modesConfig.derby.creditWindowSeconds ? hit.attacker : null;
     this.mode.onEvent({ type: 'wreck', victim: id, attacker, cause });
     p.alive = false;
+    // Wrecked cars explode: the fire sets off explosive props nearby, credited like any chain reaction.
+    const at = this.ctx.cars.get(id)?.pos;
+    if (at) this.props.ignite(at, damageConfig.explosion.radius, attacker ?? id);
     this.ctx.cars.delete(id);
     this.broadcast(MSG.gameEvent, { type: 'wreck', victim: id, attacker, cause } satisfies GameEvent);
     if (this.mode.respawns) this.respawnTimers.set(id, modesConfig['free-roam'].respawnSeconds);
@@ -282,6 +285,19 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     if (!pa?.alive || !pb?.alive || !ca || !cb) return;
     if (Math.hypot(ca.pos[0] - cb.pos[0], ca.pos[1] - cb.pos[1], ca.pos[2] - cb.pos[2]) > modesConfig.claimMaxDistance) return;
     this.mode.onEvent({ type: 'contact', a, b, impulse });
+  }
+
+  /**
+   * Insurance Fraud payouts trust the victim's impulse only as far as physics allows: both cars must be near each other
+   * (server's latest snapshots), and the impulse is capped at what their closing speed and the heavier car could deliver.
+   */
+  private damage(victim: string, attacker: string, impulse: number) {
+    const cv = this.ctx.cars.get(victim), ca = this.ctx.cars.get(attacker);
+    if (!cv || !ca || Math.hypot(cv.pos[0] - ca.pos[0], cv.pos[1] - ca.pos[1], cv.pos[2] - ca.pos[2]) > modesConfig.claimMaxDistance) return;
+    const mass = (id: string) => listCars().find((c) => c.def.id === this.state.players.get(id)?.car)?.def.mass ?? 2000;
+    const closing = Math.hypot(ca.vel[0] - cv.vel[0], ca.vel[1] - cv.vel[1], ca.vel[2] - cv.vel[2]);
+    const cap = damageConfig.minImpulse + closing * Math.max(mass(victim), mass(attacker)) * 2;
+    this.mode.onDamage?.(victim, attacker, Math.min(impulse, cap));
   }
 
   private clearRoles() {
@@ -337,6 +353,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
         if (this.state.phase === 'playing') this.mode.onProp?.(by, propsConfig.strikeBonus);
       },
       now: () => this.elapsed,
+      carPos: (id) => this.ctx.cars.get(id)?.pos,
     });
     this.broadcast(MSG.props, this.props.snapshot());
   }
