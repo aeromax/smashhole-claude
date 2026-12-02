@@ -74,6 +74,7 @@ let tool: 'select' | 'brush' | 'box' | 'orbit' = 'select';
 let neighbours: ((t: number) => Set<number>) | null = null;
 let centroids = new Float32Array(), normals = new Float32Array();
 let wheels: prep.WheelInfo[] = [];
+let placing: string | null = null; // wheel id waiting for a click on the model
 const r2 = (x: number) => Math.round(x * 100) / 100;
 Object.assign(window, { __carprep: { camera, get model() { return model; }, get settings() { return settings; }, get wheels() { return wheels; }, get bay() { return bay; }, prep } });
 
@@ -96,7 +97,7 @@ async function loadFile(file: File) {
   prep.autoSplit(model);
   prep.autoTag(model);
   wheels = prep.detectWheels(model);
-  selected.clear(); paint.clear(); neighbours = null;
+  selected.clear(); paint.clear(); neighbours = null; placing = null;
   const id = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-car';
   Object.assign(settings, { id, name: id.replace(/(^|-)(\w)/g, (_, s: string, c: string) => `${s ? ' ' : ''}${c.toUpperCase()}`) });
   $('#paintmat').innerHTML = model.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
@@ -228,10 +229,10 @@ function brushAt(e: PointerEvent) {
 canvas.addEventListener('pointerdown', (e) => {
   if (bay?.car || e.button !== 0) return;
   down = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
-  if (tool === 'brush') brushAt(e);
+  if (tool === 'brush' && !placing) brushAt(e);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!down) return;
+  if (!down || placing) return;
   if (tool === 'brush') brushAt(e);
   if (tool === 'box') {
     const r = canvas.getBoundingClientRect(), el = $('#boxsel');
@@ -241,6 +242,18 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (!down || !model) { down = null; return; }
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  if (placing) {
+    const h = moved < 4 ? hit(e) : undefined, w = wheels.find((x) => x.id === placing);
+    if (h?.faceIndex != null && w) {
+      const c = prep.wheelCenterAt(model, model.piece[h.faceIndex]!, h.point, settings.wheelRadius[w.id] ?? w.radius);
+      settings.wheelCenter[w.id] = c.toArray().map((x) => Math.round(x * 1000) / 1000) as [number, number, number];
+      status(`${w.id} centre set. Test again to drive it.`, 'ok');
+      placing = null;
+      drawExtras();
+    }
+    down = null;
+    return;
+  }
   if (tool === 'select' && moved < 4) { const h = hit(e); if (h?.faceIndex != null) pick(model.piece[h.faceIndex]!, e.shiftKey); }
   if (tool === 'box') {
     $('#boxsel').style.display = 'none';
@@ -277,18 +290,30 @@ $('#makepart').onclick = () => {
 $('#wheels-detect').onclick = () => { if (model) { wheels = prep.detectWheels(model); piecesChanged(); status(`${wheels.length} wheels`, wheels.length >= 4 && wheels.length <= 6 ? 'ok' : 'bad'); } };
 $('#steer-rear').onchange = () => { settings.steerRear = $('#steer-rear').checked; };
 function renderWheels() {
-  $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<label>${w.id} radius <input type="number" step="0.01" min="0.1" max="1.5" data-wheel="${w.id}" value="${(settings.wheelRadius[w.id] ?? w.radius).toFixed(2)}" /></label>`).join('')
+  $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<div class="row"><label>${w.id} radius <input type="number" step="0.01" min="0.1" max="1.5" data-wheel="${w.id}" value="${(settings.wheelRadius[w.id] ?? w.radius).toFixed(2)}" /></label>`
+    + `<button data-place="${w.id}" aria-pressed="${placing === w.id}" title="Click the middle of this wheel's hub on the model">Place</button>`
+    + `<button data-reset="${w.id}"${settings.wheelCenter[w.id] ? '' : ' disabled'} title="Back to the detected centre">Auto</button></div>`).join('')
+    + '<div>Place, then click the hub: the ring moves to that centre. Green rings are placed by hand.</div>'
     : 'Tag wheel pieces as "wheel" (or auto-tag), then detect.';
 }
 $('#wheels').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.wheel) { settings.wheelRadius[i.dataset.wheel] = Number(i.value); drawExtras(); } });
+$('#wheels').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b?.dataset.place) {
+    placing = placing === b.dataset.place ? null : b.dataset.place;
+    if (placing) status(`Click the centre of ${placing}'s hub on the model.`);
+  } else if (b?.dataset.reset) delete settings.wheelCenter[b.dataset.reset];
+  else return;
+  drawExtras();
+});
 
 function drawExtras() {
   extras.clear();
   if (!model) return;
   for (const w of wheels) {
     const r = settings.wheelRadius[w.id] ?? w.radius;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.02, 6, 32).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false }));
-    ring.position.copy(w.center); ring.renderOrder = 4;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.02, 6, 32).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: settings.wheelCenter[w.id] ? 0x40e070 : 0xffb020, depthTest: false }));
+    ring.position.copy(prep.wheelCenter(w, settings)); ring.renderOrder = 4;
     extras.add(ring);
   }
   renderWheels();
