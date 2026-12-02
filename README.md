@@ -15,11 +15,17 @@ pnpm lint       # eslint + typecheck
 pnpm test       # vitest
 pnpm build      # builds the client into apps/client/dist
 pnpm start      # production server: serves the built client and the game on $PORT
-pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby, CTF steal + Sumo, Car Prep
+pnpm e2e        # Playwright: two browsers, 150 ms simulated latency, drive + dent + Derby, CTF steal + Sumo, Car Prep, gas station chain
 pnpm e2e:voice  # Playwright: four browsers against a local LiveKit in Docker
 ```
 
 Voice needs a LiveKit Cloud project: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (see `.env.example`). For local voice testing you can run `docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp livekit/livekit-server:v1.13.11 --dev --bind 0.0.0.0 --node-ip 127.0.0.1` and use `ws://localhost:7880`, `devkey`, `secret`.
+
+## Maps and destructible props
+
+Suburbia and Stunt Quarry are generated: edit `scripts/build-maps.ts` and run `pnpm maps:build` (or hand-edit `content/maps/*/map.json`). Prop types, dollar values, break thresholds and blast radii live in `content/config/props.json`.
+
+Breakables ship prefractured: `content/props/<model>/intact.glb` plus `pieces.glb`. `pnpm props:build` rebuilds the blockout ones; for your own model run `pnpm fracture <intact.glb> <pieces.glb> --pieces 24`. The tool cuts each mesh's bounding box into Voronoi cells, so it suits box-like props; for organic shapes use Blender's Cell Fracture and export one node per piece. `pnpm perf:destruction` (with `pnpm dev` running) measures fps with the 300-body budget full.
 
 ## Adding cars (Car Prep)
 

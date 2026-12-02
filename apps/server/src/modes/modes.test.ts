@@ -9,6 +9,9 @@ import { HotPotato } from './HotPotato.ts';
 import { Sumo } from './Sumo.ts';
 import { Juggernaut } from './Juggernaut.ts';
 import { Infection } from './Infection.ts';
+import { WreckTheWorld } from './WreckTheWorld.ts';
+import { InsuranceFraud } from './InsuranceFraud.ts';
+import { damageConfig } from '@smashhole/shared';
 
 function ctx(n: number, rolls: number[] = []) {
   const state = new MatchState();
@@ -246,5 +249,47 @@ describe('Infection (4 players)', () => {
     expect(r.text).toMatch(/Survivors win \(2 clean\)/);
     expect(state.players.get('p2')!.score).toBe(modesConfig.infection.survivePoints);
     expect(['p2', 'p3']).toContain(r.winner);
+  });
+});
+
+describe('WreckTheWorld', () => {
+  it('stacks a combo for destruction within 2 s, caps it, and pays $5,000 per car wrecked', () => {
+    const { c, state, events, use, advance, wreck } = ctx(2);
+    const m = use(new WreckTheWorld(c)) as WreckTheWorld;
+    const W = modesConfig['wreck-the-world'];
+    m.onProp('p0', 1000);
+    advance(1);
+    m.onProp('p0', 1000);
+    expect(state.players.get('p0')!.score).toBe(1000 + 1500);
+    for (let i = 0; i < 20; i++) { advance(0.5); m.onProp('p0', 100); }
+    expect(events.filter((e) => e.type === 'bill').at(-1)).toMatchObject({ mult: W.comboMax });
+    advance(W.comboWindowSeconds + 0.1);
+    m.onProp('p0', 100);
+    expect(events.at(-1)).toMatchObject({ type: 'bill', mult: 1, amount: 100 });
+    wreck('p0', 'p1');
+    expect(state.players.get('p1')!.score).toBe(W.carWreckValue);
+    advance(W.roundSeconds);
+    expect(m.isRoundOver()).toBe(true);
+    expect(m.getResults().winner).toBe('p0');
+  });
+});
+
+describe('InsuranceFraud', () => {
+  it('pays the victim, scaled by the attacker\'s speed; a hit you drove into pays 25%; self-damage pays nothing', () => {
+    const { c, state, use, car } = ctx(2);
+    const m = use(new InsuranceFraud(c)) as InsuranceFraud;
+    const F = modesConfig['insurance-fraud'];
+    const impulse = damageConfig.minImpulse + 10000;
+    // p1 drives into a parked p0 at 30 m/s.
+    car('p0', [0, 0, 0]); car('p1', [-3, 0, 0], [30, 0, 0]);
+    m.onDamage('p0', 'p1', impulse);
+    const full = Math.round(10000 * F.dollarsPerImpulse * (30 / F.speedBonusPerMs));
+    expect(state.players.get('p0')!.score).toBe(full);
+    // p0 drives into a slow p1: p0 was the hitter, so 25%, and no speed bonus below speedBonusPerMs.
+    car('p0', [0, 0, 0], [20, 0, 0]); car('p1', [3, 0, 0], [2, 0, 0]);
+    m.onDamage('p0', 'p1', impulse);
+    expect(state.players.get('p0')!.score).toBe(full + Math.round(10000 * F.dollarsPerImpulse * F.ownFaultScale));
+    m.onDamage('p1', 'p1', impulse);
+    expect(state.players.get('p1')!.score).toBe(0);
   });
 });

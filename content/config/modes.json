@@ -55,6 +55,21 @@
     "survivePoints": 3,
     "lastSurvivorPoints": 2
   },
+  "wreck-the-world": {
+    "name": "Wreck the World",
+    "roundSeconds": 300,
+    "comboWindowSeconds": 2,
+    "comboStep": 0.5,
+    "comboMax": 5,
+    "carWreckValue": 5000
+  },
+  "insurance-fraud": {
+    "name": "Insurance Fraud",
+    "roundSeconds": 240,
+    "dollarsPerImpulse": 0.4,
+    "speedBonusPerMs": 10,
+    "ownFaultScale": 0.25
+  },
   "claimImmunitySeconds": 1.5,
   "claimMaxDistance": 10,
   "countdownSeconds": 3,

@@ -93,6 +93,15 @@ export class Effects {
     });
   }
 
+  /** Plaster and splinters: a breakable's pieces too small to be rigid bodies. */
+  dust(pos: THREE.Vector3, count = 40) {
+    this.burst({
+      pos, count, life: [0.8, 2], speed: [1, 5], size: [0.4, 1.2], color: [0.62, 0.58, 0.52, 0.6],
+      material: MAT.smoke, shape: new SphereEmitter({ radius: 1.5 }),
+      behaviors: [grow(0.6, 1.8), gravity(1.5), new ColorOverLife(new Gradient([[c3(0.65, 0.6, 0.55), 0], [c3(0.55, 0.52, 0.48), 1]], [[0.6, 0], [0, 1]]))],
+    });
+  }
+
   /** Fireball, black smoke, sparks, flash, shockwave ring, scorch mark and camera shake. Scale ~1 for a car. */
   explosion(pos: THREE.Vector3, scale = 1) {
     this.burst({

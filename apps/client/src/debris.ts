@@ -9,13 +9,15 @@ export class Debris {
   private items: Item[] = [];
   private readonly world: RAPIER.World;
   private readonly scene: THREE.Scene;
+  /** Other active dynamic bodies (cars, awake props) that share the budget with debris. */
+  others: () => number = () => 0;
   constructor(world: RAPIER.World, scene: THREE.Scene) { this.world = world; this.scene = scene; }
 
   add(body: RAPIER.RigidBody, obj: THREE.Object3D, life = damageConfig.debrisSeconds) {
     this.scene.add(obj);
     this.items.push({ body, obj, t: 0, life });
-    // Oldest first when over the dynamic body budget.
-    while (this.world.bodies.len() > damageConfig.maxDynamicBodies && this.items.length) this.remove(this.items[0]!);
+    // Oldest first when over the active dynamic body budget.
+    while (this.items.length + this.others() > damageConfig.maxDynamicBodies && this.items.length) this.remove(this.items[0]!);
   }
 
   private remove(item: Item) {

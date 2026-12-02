@@ -48,6 +48,9 @@
     ],
     "radio": [
       "KeyT"
+    ],
+    "use": [
+      "KeyE"
     ]
   },
   "gamepad": {
@@ -61,6 +64,7 @@
     "horn": 10,
     "pushToTalk": 4,
     "radio": 8,
-    "scoreboard": 9
+    "scoreboard": 9,
+    "use": 1
   }
 }

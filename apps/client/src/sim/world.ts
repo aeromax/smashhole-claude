@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { MapDef, PhysicsConfig } from '@smashhole/shared';
-import { arenaBoxes, plateSegments, rampPoints, yawQuat } from './layout.ts';
+import { arenaBoxes, eulerQuat, plateSegments, rampPoints, yawQuat } from './layout.ts';
 
 export type Rapier = typeof RAPIER;
 export { RAPIER };
@@ -21,7 +21,11 @@ export function createWorld(R: Rapier, cfg: PhysicsConfig) {
 /** Static colliders for one map on a single fixed body, plus loose hay bales and The Plate's ring colliders. */
 export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
-  if (map.arena) world.createCollider(R.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setFriction(1), ground);
+  const floor = map.arena ? 300 : map.ground ? map.ground.size / 2 : 0;
+  if (floor) world.createCollider(R.ColliderDesc.cuboid(floor, 0.5, floor).setTranslation(0, -0.5, 0).setFriction(1), ground);
+  for (const b of map.blocks) {
+    if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(0.8), ground);
+  }
   for (const b of map.arena ? arenaBoxes(map) : []) {
     world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4), ground);
   }

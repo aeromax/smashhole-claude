@@ -10,7 +10,7 @@ export const Player = schema({
   alive: t.boolean(),
   life: t.uint16(),   // bumps on every respawn; clients respawn their car when it changes
   health: t.number(), // 0..1, reported by the owner, used for Derby timeouts
-  score: t.int16(),
+  score: t.int32(),  // dollars in Wreck the World and Insurance Fraud
   wrecks: t.uint16(),
   deaths: t.uint16(),
   role: t.string(),   // Role: '' | carrier | bomb | jugg | infected

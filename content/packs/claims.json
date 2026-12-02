@@ -1,0 +1,24 @@
+{
+  "items": [
+    { "text": "Emotional distress (minor, but documented)", "rating": "mild" },
+    { "text": "Neck brace, decorative", "rating": "mild" },
+    { "text": "Replacement air freshener (pine, vintage)", "rating": "mild" },
+    { "text": "Loss of dignity, partial", "rating": "mild" },
+    { "text": "Cup holder, structural", "rating": "mild" },
+    { "text": "Lawyer on retainer, already in the trunk", "rating": "crude" },
+    { "text": "Pre-existing dent, now a new dent", "rating": "crude" },
+    { "text": "Seat cushion soiled during impact", "rating": "crude" },
+    { "text": "Whiplash, both directions", "rating": "crude" },
+    { "text": "Groin injury (self-diagnosed)", "rating": "crude" },
+    { "text": "Pants, ruined beyond the usual", "rating": "filthy" },
+    { "text": "Therapy for the passenger who wasn't there", "rating": "filthy" },
+    { "text": "Glovebox contents (do not ask)", "rating": "filthy" },
+    { "text": "Hemorrhoid flare-up, impact-related", "rating": "filthy" }
+  ],
+  "stamps": [
+    { "text": "APPROVED", "rating": "mild" },
+    { "text": "PAID IN FULL", "rating": "mild" },
+    { "text": "SUSPICIOUSLY APPROVED", "rating": "crude" },
+    { "text": "APPROVED, YOU ABSOLUTE WEASEL", "rating": "filthy" }
+  ]
+}

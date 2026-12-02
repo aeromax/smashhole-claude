@@ -1,6 +1,7 @@
 import { Room, type Client } from '@colyseus/core';
 import {
-  DEFAULT_CAR, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, SNAPSHOT_BYTES, SetupSchema, WreckedSchema, decodeSnapshot, mapForMode, maps, modesConfig, netConfig, serverConfig,
+  DEFAULT_CAR, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, WreckedSchema,
+  decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
   type GameEvent, type ImpactEvent, type ModeId, type Phase, type WreckedMsg,
 } from '@smashhole/shared';
 import { MatchState, Player } from './state.ts';
@@ -12,9 +13,13 @@ import { HotPotato } from '../modes/HotPotato.ts';
 import { Sumo } from '../modes/Sumo.ts';
 import { Juggernaut } from '../modes/Juggernaut.ts';
 import { Infection } from '../modes/Infection.ts';
+import { WreckTheWorld } from '../modes/WreckTheWorld.ts';
+import { InsuranceFraud } from '../modes/InsuranceFraud.ts';
+import { PropSim } from '../props.ts';
 
 const MODE_CLASSES: Record<ModeId, new (ctx: ModeContext) => GameMode> = {
   'free-roam': FreeRoam, derby: ClassicDerby, ctf: CaptureTheFlag, 'hot-potato': HotPotato, sumo: Sumo, juggernaut: Juggernaut, infection: Infection,
+  'wreck-the-world': WreckTheWorld, 'insurance-fraud': InsuranceFraud,
 };
 const roundsFor = (m: ModeId) => (m === 'derby' ? modesConfig.derby.rounds : m === 'sumo' ? modesConfig.sumo.rounds : 1);
 import { kickFromVoice, mintVoiceToken } from '../voice.ts';
@@ -42,7 +47,8 @@ export function passwordOk(given: unknown) {
 
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
-const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.hitClaim]: 20 };
+const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.hitClaim]: 20,
+  [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30 };
 
 export class MatchRoom extends Room<{ state: MatchState }> {
   maxClients = serverConfig.maxPlayers;
@@ -51,6 +57,9 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private phaseTimer = 0;
   private elapsed = 0;
   private pendingMode: ModeId = 'derby';
+  /** Where the lobby drives around (Free Roam); a mode plays here if this map supports it. */
+  private lobbyMap = LOBBY_MAP;
+  private props!: PropSim;
   private readonly respawnTimers = new Map<string, number>();
   private readonly budgets = new Map<string, Budget>();
   private readonly impactLog = new Map<string, ImpactEvent[]>(); // per car, current life only
@@ -72,6 +81,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     Object.assign(this.state, { phase: 'lobby', mode: 'free-roam', mapId: LOBBY_MAP, round: 0, rounds: 0, timeLeft: 0, arenaScale: 1, winnerId: '', fuse: -1 });
     this.mode = new FreeRoam(this.ctx);
     this.mode.onStart();
+    this.resetProps();
     this.setSimulationInterval((dt) => this.tick(dt / 1000), 100);
 
     this.onMessageBytes(MSG.snapshot, (client, bytes: Uint8Array) => {
@@ -104,6 +114,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       if (ev.attackerId && this.state.players.has(ev.attackerId)) {
         this.ctx.lastHit.set(client.sessionId, { attacker: ev.attackerId, at: this.elapsed });
         this.contact(client.sessionId, ev.attackerId, ev.impulse);
+        if (this.state.phase === 'playing') this.mode.onDamage?.(client.sessionId, ev.attackerId, ev.impulse);
       }
       this.broadcast(MSG.impact, ev, { except: client });
     });
@@ -113,6 +124,21 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const r = HitClaimSchema.safeParse(raw);
       if (!this.allow(client, MSG.hitClaim) || !r.success) return;
       this.contact(client.sessionId, r.data.targetId, r.data.impulse);
+    });
+
+    // Props: ownership requests, owners' states (relayed), and break reports. See PropSim.
+    this.onMessage(MSG.propOwn, (client, raw: unknown) => {
+      const r = PropOwnSchema.safeParse(raw);
+      if (this.allow(client, MSG.propOwn) && r.success) this.props.request(client.sessionId, r.data);
+    });
+    this.onMessageBytes(MSG.propState, (client, bytes: Uint8Array) => {
+      const list = this.allow(client, MSG.propState) ? decodePropStates(bytes) : null;
+      const ok = list && this.props.state(client.sessionId, list);
+      if (ok?.length) this.broadcastBytes(MSG.propState, encodePropStates(ok), { except: client });
+    });
+    this.onMessage(MSG.propBreak, (client, raw: unknown) => {
+      const r = PropBreakSchema.safeParse(raw);
+      if (this.allow(client, MSG.propBreak) && r.success) this.props.breakBy(client.sessionId, r.data.idx, r.data.dir, this.ctx.cars.get(client.sessionId)?.pos);
     });
 
     this.onMessage(MSG.wrecked, (client, raw: unknown) => {
@@ -148,11 +174,14 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.onMessage(MSG.host, (client, raw: unknown) => {
       const r = HostSchema.safeParse(raw);
       if (!this.allow(client, MSG.host) || !r.success || client.sessionId !== this.state.hostId) return;
-      if (r.data.action === 'start' && this.state.phase === 'lobby') {
+      if (r.data.action === 'map' && this.state.phase === 'lobby' && r.data.map && maps[r.data.map]?.modes.includes('free-roam')) {
+        this.lobbyMap = r.data.map;
+        this.backToLobby();
+      } else if (r.data.action === 'start' && this.state.phase === 'lobby') {
         this.pendingMode = r.data.mode && r.data.mode !== 'free-roam' ? r.data.mode : 'derby';
         this.state.round = 0;
         this.state.rounds = roundsFor(this.pendingMode);
-        this.state.mapId = mapForMode(this.pendingMode);
+        this.state.mapId = maps[this.lobbyMap]!.modes.includes(this.pendingMode) ? this.lobbyMap : mapForMode(this.pendingMode);
         for (const p of this.state.players.values()) { p.score = 0; p.wrecks = 0; p.deaths = 0; }
         this.enter('countdown');
       } else if (r.data.action === 'stop') this.backToLobby();
@@ -177,6 +206,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.mode.onPlayerJoin(client.sessionId);
     // Late joiners rebuild everyone's dents from the impact log.
     client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
+    client.send(MSG.props, this.props.snapshot()); // walls already down, toppled props where they came to rest
     console.log(`[room ${this.roomId}] ${nickname} joined (${client.sessionId}), ${this.clients.length} in room`);
   }
 
@@ -186,6 +216,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.impactLog.delete(client.sessionId);
     this.ctx.cars.delete(client.sessionId); this.snapAt.delete(client.sessionId);
     void kickFromVoice(this.roomId, client.sessionId);
+    this.props.release(client.sessionId);
     this.budgets.delete(client.sessionId);
     this.mode.onPlayerLeave(client.sessionId);
     if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players.keys()][0] ?? '';
@@ -262,6 +293,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.state.phase = phase;
     // Every round starts with fresh cars on the round's map, placed during the countdown.
     if (phase === 'countdown') {
+      this.resetProps();
       this.clearRoles();
       this.respawnTimers.clear();
       for (const [id, p] of this.state.players) if (p.connected) this.respawn(id);
@@ -285,7 +317,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private backToLobby() {
     this.mode = new FreeRoam(this.ctx);
     this.state.mode = 'free-roam';
-    this.state.mapId = LOBBY_MAP;
+    this.state.mapId = this.lobbyMap;
+    this.resetProps();
     this.clearRoles();
     this.respawnTimers.clear();
     this.mode.onStart();
@@ -293,8 +326,24 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.enter('lobby');
   }
 
+  /** Fresh props for the current map (round start, map change), sent to everyone. */
+  private resetProps() {
+    this.props = new PropSim(maps[this.state.mapId]!, {
+      owner: (m) => this.broadcast(MSG.propOwn, m),
+      broken: (m) => this.broadcast(MSG.propBreak, m),
+      destroyed: (by, value) => { if (this.state.phase === 'playing') this.mode.onProp?.(by, value); },
+      strike: (by) => {
+        this.broadcast(MSG.gameEvent, { type: 'strike', by, amount: propsConfig.strikeBonus } satisfies GameEvent);
+        if (this.state.phase === 'playing') this.mode.onProp?.(by, propsConfig.strikeBonus);
+      },
+      now: () => this.elapsed,
+    });
+    this.broadcast(MSG.props, this.props.snapshot());
+  }
+
   private tick(dt: number) {
     this.elapsed += dt;
+    this.props.tick();
     for (const [id, left] of this.respawnTimers) {
       if (left - dt > 0) { this.respawnTimers.set(id, left - dt); continue; }
       this.respawnTimers.delete(id);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PropPlacementSchema } from './props.ts';
 
 // Schemas for gameplay content: physics/camera/controls/audio config, car.json and map.json.
 
@@ -44,13 +45,13 @@ export const ControlsConfigSchema = z.object({
   keys: z.object({
     throttle: keyList, brake: keyList, left: keyList, right: keyList, handbrake: keyList,
     reset: keyList, camera: keyList, lookBack: keyList, horn: keyList, debug: keyList,
-    scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList, pushToTalk: keyList, radio: keyList,
+    scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList, pushToTalk: keyList, radio: keyList, use: keyList,
   }),
   gamepad: z.object({
     deadzone: z.number().min(0).max(0.9),
     throttle: z.number().int(), brake: z.number().int(), handbrake: z.number().int(), reset: z.number().int(),
     camera: z.number().int(), lookBack: z.number().int(), horn: z.number().int(),
-    pushToTalk: z.number().int(), radio: z.number().int(), scoreboard: z.number().int(),
+    pushToTalk: z.number().int(), radio: z.number().int(), scoreboard: z.number().int(), use: z.number().int(),
   }),
 });
 
@@ -119,6 +120,8 @@ export const ModesConfigSchema = z.object({
   sumo: z.object({ name: z.string(), crumbleSeconds: positive, roundSeconds: positive, massScale: positive, damageScale: positive, winPoints: int, rounds: int.positive() }),
   juggernaut: z.object({ name: z.string(), roundSeconds: positive, massScale: positive, torqueScale: positive, healthScale: positive, wreckPoints: int, killPoints: int }),
   infection: z.object({ name: z.string(), roundSeconds: positive, infectImpulse: positive, massScale: positive, infectPoints: int, survivePoints: int, lastSurvivorPoints: int }),
+  'wreck-the-world': z.object({ name: z.string(), roundSeconds: positive, comboWindowSeconds: positive, comboStep: positive, comboMax: positive, carWreckValue: int }),
+  'insurance-fraud': z.object({ name: z.string(), roundSeconds: positive, dollarsPerImpulse: positive, speedBonusPerMs: positive, ownFaultScale: z.number().min(0).max(1) }),
   /** After any flag/bomb/infection transfer, the new holder can't be claimed again for this long. */
   claimImmunitySeconds: positive,
   /** A hit claim between two cars further apart than this (server's latest snapshots) is rejected. */
@@ -155,6 +158,8 @@ export const KillfeedPackSchema = z.object({
   flagGrab: lines, flagSteal: lines, flagDrop: lines, bombPass: lines, infect: lines, jugg: lines,
 });
 export const TauntsPackSchema = z.object({ respawn: lines, spectate: lines });
+/** Insurance Fraud claim forms: absurd itemized lines, and a stamp. */
+export const ClaimsPackSchema = z.object({ items: lines, stamps: lines });
 export type Line = z.infer<typeof LineSchema>;
 export type Rating = z.infer<typeof RatingSchema>;
 const RATING_ORDER: Rating[] = ['mild', 'crude', 'filthy'];
@@ -256,6 +261,11 @@ export const MapDefSchema = z.object({
   grandstands: z.array(placed.extend({ length: positive, rows: z.number().int().positive() })).default([]),
   mud: z.array(z.object({ position: vec3, radius: positive })).default([]),
   lightPoles: z.array(vec3).default([]),
+  /** Flat open maps (Suburbia, Stunt Quarry): a square ground plane this wide. */
+  ground: z.object({ size: positive, color: z.string() }).optional(),
+  /** Static blockout geometry: houses, roads, the loop, half-pipe, quarry walls. rot is XYZ Euler radians. */
+  blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true) })).default([]),
+  props: z.array(PropPlacementSchema).default([]),
 });
 
 export type PhysicsConfig = z.infer<typeof PhysicsConfigSchema>;

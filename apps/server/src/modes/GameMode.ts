@@ -18,6 +18,10 @@ export interface GameMode {
   onPlayerLeave(id: string): void;
   isRoundOver(): boolean;
   getResults(): { winner: string | null; text?: string };
+  /** Wreck the World: `by` destroyed a prop worth `value` dollars. */
+  onProp?(by: string, value: number): void;
+  /** Insurance Fraud: `victim` took a hit from `attacker` (victim's own impact report). */
+  onDamage?(victim: string, attacker: string, impulse: number): void;
 }
 
 export interface CarTrack { pos: Vec3; vel: Vec3; at: number }
@@ -36,6 +40,15 @@ export interface ModeContext {
   /** Give a player a fresh car at a spawn point. */
   respawn(id: string): void;
   random(): number;
+}
+
+/** Wreck bookkeeping shared by the free-for-all modes. */
+export function countWreck(s: MatchState, e: { victim: string; attacker: string | null }) {
+  const p = s.players.get(e.victim);
+  if (p) p.deaths++;
+  const a = e.attacker && e.attacker !== e.victim ? s.players.get(e.attacker) : undefined;
+  if (a) a.wrecks++;
+  return a;
 }
 
 /** Players still in the round. */

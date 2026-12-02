@@ -38,6 +38,7 @@ export interface FrameInput extends DriveInput {
   spectate: -1 | 0 | 1;
   pushToTalk: boolean;
   radio: boolean;
+  usePressed: boolean;
   usingGamepad: boolean;
 }
 
@@ -58,6 +59,7 @@ export function pollInput(): FrameInput {
     spectate: pressed.has('spectateNext') ? 1 : pressed.has('spectatePrev') ? -1 : 0,
     pushToTalk: held.has('pushToTalk'),
     radio: held.has('radio'),
+    usePressed: pressed.has('use'),
     usingGamepad: false,
   };
   pressed.clear();
@@ -80,6 +82,7 @@ export function pollInput(): FrameInput {
     input.radio ||= down(gp.radio);
     input.scoreboard ||= down(gp.scoreboard);
     input.cameraPressed ||= down(gp.camera) && !lastPad[gp.camera];
+    input.usePressed ||= down(gp.use) && !lastPad[gp.use];
     lastPad = pad.buttons.map((b) => b.pressed);
   }
   return input;
