@@ -1,0 +1,87 @@
+{
+  "id": "the-plate",
+  "name": "The Plate",
+  "blurb": "An 80 m dinner plate over a canyon. You are the food.",
+  "modes": [
+    "sumo"
+  ],
+  "plate": {
+    "coreRadius": 14,
+    "rings": 4,
+    "ringWidth": 6.5,
+    "segments": 36,
+    "thickness": 2
+  },
+  "killY": -8,
+  "center": [
+    0,
+    0,
+    0
+  ],
+  "spawns": [
+    {
+      "position": [
+        30.0,
+        1.0,
+        0.0
+      ],
+      "yaw": -1.571
+    },
+    {
+      "position": [
+        21.21,
+        1.0,
+        21.21
+      ],
+      "yaw": -2.356
+    },
+    {
+      "position": [
+        0.0,
+        1.0,
+        30.0
+      ],
+      "yaw": -3.142
+    },
+    {
+      "position": [
+        -21.21,
+        1.0,
+        21.21
+      ],
+      "yaw": 2.356
+    },
+    {
+      "position": [
+        -30.0,
+        1.0,
+        0.0
+      ],
+      "yaw": 1.571
+    },
+    {
+      "position": [
+        -21.21,
+        1.0,
+        -21.21
+      ],
+      "yaw": 0.785
+    },
+    {
+      "position": [
+        -0.0,
+        1.0,
+        -30.0
+      ],
+      "yaw": 0.0
+    },
+    {
+      "position": [
+        21.21,
+        1.0,
+        -21.21
+      ],
+      "yaw": -0.785
+    }
+  ]
+}

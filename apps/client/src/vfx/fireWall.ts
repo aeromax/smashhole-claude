@@ -14,8 +14,8 @@ export class FireWall {
   private t = 0;
 
   constructor(scene: THREE.Scene, map: MapDef, effects: Effects) {
-    this.rx = map.arena.radiusX - 2;
-    this.rz = map.arena.radiusZ - 2;
+    this.rx = (map.arena?.radiusX ?? 40) - 2;
+    this.rz = (map.arena?.radiusZ ?? 40) - 2;
     for (let i = 0; i < POINTS; i++) {
       const e = effects.emitter('fire');
       scene.add(e.emitter);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import type { MapDef } from '@smashhole/shared';
-import { arenaBoxes, rampPoints } from '../sim/layout.ts';
+import { arenaBoxes, plateSegments, rampPoints } from '../sim/layout.ts';
 import { HAY_BALE } from '../sim/world.ts';
 
 /** Procedural dirt texture: speckled noise so the arena floor reads as ground, not plastic. */
@@ -35,7 +35,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   return renderer;
 }
 
-export function buildArena(renderer: THREE.WebGLRenderer, map: MapDef) {
+/** Sky, sun and fog shared by every map. */
+export function createScene(renderer: THREE.WebGLRenderer) {
   const scene = new THREE.Scene();
 
   // Sky dome doubles as the image-based light for PBR reflections.
@@ -62,6 +63,15 @@ export function buildArena(renderer: THREE.WebGLRenderer, map: MapDef) {
   Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 300 });
   scene.add(sun, sun.target);
   scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4a3b28, 0.35));
+  return { scene, sun };
+}
+
+/** Everything that belongs to one map, in one group so switching maps is remove + build. */
+export function buildMapView(map: MapDef) {
+  const scene = new THREE.Group();
+  const rings: THREE.Mesh[] = [];
+  if (map.plate) buildPlate(scene, map, rings);
+  if (!map.arena) return { group: scene, bales: [] as THREE.Mesh[], rings };
 
   // Ground: grass outside, dirt bowl inside.
   const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x4f6b32, roughness: 1 }));
@@ -142,5 +152,52 @@ export function buildArena(renderer: THREE.WebGLRenderer, map: MapDef) {
     return m;
   });
 
-  return { scene, sun, bales };
+  return { group: scene, bales, rings };
+}
+
+/** The Plate: solid core, extruded rings (one mesh each so a crumble removes one), canyon walls and a long drop. */
+function buildPlate(group: THREE.Group, map: MapDef, rings: THREE.Mesh[]) {
+  const p = map.plate!;
+  const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.35 });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(p.coreRadius, p.coreRadius * 0.92, p.thickness, 96), mat(0xd9d4c7));
+  core.position.y = -p.thickness / 2;
+  core.castShadow = core.receiveShadow = true;
+  group.add(core);
+  // Painted bullseye on the core.
+  const eye = new THREE.Mesh(new THREE.RingGeometry(p.coreRadius * 0.55, p.coreRadius * 0.65, 72), new THREE.MeshStandardMaterial({ color: 0xb8352a, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }));
+  eye.rotation.x = -Math.PI / 2;
+  eye.position.y = 0.005;
+  group.add(eye);
+  for (let i = 0; i < p.rings; i++) {
+    const r0 = p.coreRadius + i * p.ringWidth, r1 = r0 + p.ringWidth;
+    const shape = new THREE.Shape().absarc(0, 0, r1 - 0.06, 0, Math.PI * 2, false);
+    shape.holes.push(new THREE.Path().absarc(0, 0, r0 + 0.06, 0, Math.PI * 2, true));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: p.thickness, bevelEnabled: false, curveSegments: 96 }).rotateX(Math.PI / 2);
+    const ring = new THREE.Mesh(geo, mat(i % 2 ? 0xc9c3b4 : 0xb5ae9d));
+    ring.castShadow = ring.receiveShadow = true;
+    group.add(ring);
+    rings.push(ring);
+  }
+  // Canyon: two rock walls and a riverbed far below.
+  const rock = new THREE.MeshStandardMaterial({ color: 0x8a5a3c, roughness: 1 });
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(80, 220, 900), rock);
+    wall.position.set(side * 150, -60, 0);
+    wall.receiveShadow = true;
+    group.add(wall);
+  }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 1200), new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -160;
+  group.add(floor);
+}
+
+/** Box meshes matching a crumbled ring's physics segments, for the falling debris. */
+export function ringChunks(map: MapDef, ring: number, color: THREE.Color) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.3 });
+  return plateSegments(map).filter((s) => s.ring === ring).map((s) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2 * 0.98), m);
+    mesh.castShadow = true;
+    return { seg: s, mesh };
+  });
 }

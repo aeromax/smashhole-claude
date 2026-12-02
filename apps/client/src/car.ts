@@ -27,7 +27,7 @@ export class Car {
   readonly remote: boolean;
   /** Remote cars: latest interpolated pose, drives wheels and the kinematic body. */
   remotePose?: Pose;
-  wreckCause: 'crash' | 'fire' | 'engine' | 'fall' | null = null;
+  wreckCause: 'crash' | 'fire' | 'engine' | 'fall' | 'bomb' | null = null;
   /** Last remote player that hit this (local) car, for attackerId. */
   lastAttacker: string | null = null;
   fuse: number | null = null;

@@ -12,6 +12,7 @@ export const MSG = {
   setup: 'setup',     // client -> server: paint, car, ready
   host: 'host',       // host -> server: mode/map/start/stop
   voiceToken: 'vt',   // client -> server (empty) -> same client: LiveKit token for itself
+  hitClaim: 'hit',    // attacker -> server: I rammed targetId (flag steals, bomb passes, infections)
 } as const;
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]).refine((v) => v.every(Number.isFinite));
@@ -28,20 +29,29 @@ export const ImpactEventSchema = z.object({
   attackerId: z.string().max(32).nullable(),
 });
 
-export const WreckedSchema = z.object({ life: z.number().int().min(0), cause: z.enum(['crash', 'fire', 'engine', 'fall']) });
+export const MODES = ['free-roam', 'derby', 'ctf', 'hot-potato', 'sumo', 'juggernaut', 'infection'] as const;
+export type ModeId = (typeof MODES)[number];
+/** Per-player role in the current mode. */
+export type Role = '' | 'carrier' | 'bomb' | 'jugg' | 'infected';
+
+export const WreckedSchema = z.object({ life: z.number().int().min(0), cause: z.enum(['crash', 'fire', 'engine', 'fall', 'bomb']) });
+export const HitClaimSchema = z.object({ targetId: z.string().max(32), impulse: z.number().min(0).max(1e7), time: z.number() });
 export const SetupSchema = z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), ready: z.boolean().optional() });
-export const HostSchema = z.object({ action: z.enum(['start', 'stop']), mode: z.enum(['free-roam', 'derby']).optional() });
+export const HostSchema = z.object({ action: z.enum(['start', 'stop']), mode: z.enum(MODES).optional() });
 
 export type WreckedMsg = z.infer<typeof WreckedSchema>;
 export type SetupMsg = z.infer<typeof SetupSchema>;
 export type HostMsg = z.infer<typeof HostSchema>;
-export type ModeId = 'free-roam' | 'derby';
+export type HitClaim = z.infer<typeof HitClaimSchema>;
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'results';
 
 export type GameEvent =
   | { type: 'wreck'; victim: string; attacker: string | null; cause: WreckedMsg['cause'] }
   | { type: 'roundStart'; round: number }
-  | { type: 'roundEnd'; winner: string | null; round: number };
+  | { type: 'roundEnd'; winner: string | null; round: number; text?: string }
+  /** Flag, bomb, infection and Juggernaut hand-overs. `from` is the previous holder (or the victim), `to` the new one. */
+  | { type: 'transfer'; what: 'flagGrab' | 'flagSteal' | 'flagDrop' | 'bombPass' | 'infect' | 'jugg'; from: string | null; to: string | null }
+  | { type: 'crumble'; ringsLeft: number };
 
 // ---- Binary car snapshot -----------------------------------------------------------------
 // Float32 layout; the server prefixes one byte with the sender's slot when relaying.
@@ -78,7 +88,7 @@ export function encodeSnapshot(s: CarSnapshot): Uint8Array {
 
 export function decodeSnapshot(bytes: Uint8Array, offset = 0): CarSnapshot | null {
   if (bytes.byteLength - offset !== SNAPSHOT_BYTES) return null;
-  const copy = bytes.slice(offset); // align for Float32Array
+  const copy = new Uint8Array(bytes.subarray(offset)); // a real copy (Node Buffer.slice is a view), aligned for Float32Array
   const dv = new DataView(copy.buffer);
   const f = new Float32Array(copy.buffer, 4, FLOATS);
   if (!f.every(Number.isFinite)) return null;

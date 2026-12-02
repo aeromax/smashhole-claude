@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, modesConfig, serverConfig, type GameEvent } from '@smashhole/shared';
+import { MSG, encodeSnapshot, modesConfig, serverConfig, type GameEvent, type Vec3 } from '@smashhole/shared';
 import { createServer } from './app.ts';
 
 const port = 34567;
@@ -78,6 +78,63 @@ describe('server', () => {
     expect(events).toContainEqual({ type: 'roundEnd', winner: b.sessionId, round: 1 });
     await a.leave(); await b.leave();
   }, 15000);
+});
+
+describe('mode arbitration over the wire', () => {
+  const snap = (r: Room, pos: Vec3, vel: Vec3 = [0, 0, 0]) => r.sendBytes(MSG.snapshot, encodeSnapshot({
+    seq: 0, time: 0, life: r.state.players.get(r.sessionId)!.life, pos, rot: [0, 0, 0, 1], vel, angVel: [0, 0, 0],
+    steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [0, 0, 0, 0], suspension: [0, 0, 0, 0],
+  }));
+
+  it('4 players in CTF: three simultaneous rams on the carrier award the flag once; far-away claims are ignored', async () => {
+    const host = await new Client(url).create(serverConfig.roomName, { nickname: 'P0' });
+    const rooms: Room[] = [host];
+    for (let i = 1; i < 4; i++) rooms.push(await new Client(url).joinById(host.roomId, { nickname: `P${i}` }));
+    const events: GameEvent[] = [];
+    for (const r of rooms) { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.impact, () => {}); r.onMessage(MSG.snapshot, () => {}); }
+    host.onMessage(MSG.gameEvent, (e: GameEvent) => events.push(e));
+    await until(() => host.state.players.size === 4);
+    host.send(MSG.host, { action: 'start', mode: 'ctf' });
+    await until(() => host.state.phase === 'playing', (modesConfig.countdownSeconds + 2) * 1000);
+    const [p0, p1, p2, p3] = rooms as [Room, Room, Room, Room];
+    snap(p0, [0, 1, 0]); snap(p1, [40, 1, 0]); snap(p2, [-40, 1, 0]); snap(p3, [0, 1, 30]);
+    await until(() => host.state.holderId === p0.sessionId);
+    // A claim from across the arena is rejected.
+    p3.send(MSG.hitClaim, { targetId: p0.sessionId, impulse: 50000, time: 0 });
+    await wait(modesConfig.claimImmunitySeconds * 1000 + 200);
+    expect(host.state.holderId).toBe(p0.sessionId);
+    // Everyone piles in at once, and the carrier reports each hit too.
+    snap(p0, [0, 1, 0], [0, 0, 0]); snap(p1, [3, 1, 0], [-12, 0, 0]); snap(p2, [-3, 1, 0], [12, 0, 0]); snap(p3, [0, 1, 3], [0, 0, -12]);
+    await wait(150);
+    const life = host.state.players.get(p0.sessionId)!.life;
+    for (const r of [p1, p2, p3]) {
+      r.send(MSG.hitClaim, { targetId: p0.sessionId, impulse: 20000, time: 0 });
+      p0.send(MSG.impact, { carId: p0.sessionId, life, partId: 'door_l', localPoint: [1, 0, 0], localDir: [-1, 0, 0], magnitude: 2, impulse: 20000, seed: 1, attackerId: r.sessionId });
+    }
+    await wait(400);
+    const steals = events.filter((e) => e.type === 'transfer' && e.what === 'flagSteal');
+    expect(steals.length).toBe(1);
+    const carriers = [...host.state.players.entries()].filter(([, p]) => p.role === 'carrier').map(([id]) => id);
+    expect(carriers).toEqual([host.state.holderId]);
+    expect(host.state.holderId).not.toBe(p0.sessionId);
+    for (const r of rooms) await r.leave();
+  }, 20000);
+
+  it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    a.onMessage(MSG.impactLog, () => {}); a.onMessage(MSG.gameEvent, () => {});
+    await until(() => a.state.players?.size === 1);
+    const life = a.state.players.get(a.sessionId)!.life;
+    a.send(MSG.host, { action: 'start', mode: 'sumo' });
+    await until(() => a.state.phase === 'countdown');
+    expect(a.state.mapId).toBe('the-plate');
+    expect(a.state.rounds).toBe(modesConfig.sumo.rounds);
+    expect(a.state.players.get(a.sessionId)!.life).toBe(life + 1); // fresh car on the new map
+    a.send(MSG.host, { action: 'stop' });
+    await until(() => a.state.phase === 'lobby');
+    expect(a.state.mapId).toBe('the-pit');
+    await a.leave();
+  });
 });
 
 describe('voice token', () => {

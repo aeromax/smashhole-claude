@@ -1,26 +1,154 @@
 {
   "crash": [
-    { "text": "{attacker} turned {victim} into a fucking pancake", "rating": "filthy" },
-    { "text": "{attacker} T-boned {victim}'s whole bloodline", "rating": "crude" },
-    { "text": "{attacker} rearranged {victim}'s face and fenders", "rating": "crude" },
-    { "text": "{attacker} sent {victim} to the scrapyard", "rating": "mild" },
-    { "text": "{attacker} filed {victim} under 'total loss'", "rating": "mild" }
+    {
+      "text": "{attacker} turned {victim} into a fucking pancake",
+      "rating": "filthy"
+    },
+    {
+      "text": "{attacker} T-boned {victim}'s whole bloodline",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} rearranged {victim}'s face and fenders",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} sent {victim} to the scrapyard",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} filed {victim} under 'total loss'",
+      "rating": "mild"
+    }
   ],
   "fire": [
-    { "text": "{attacker} cooked {victim} medium-well", "rating": "crude" },
-    { "text": "{victim} roasted like a shitty marshmallow", "rating": "filthy" },
-    { "text": "{victim} found out the fire wall is, in fact, hot", "rating": "mild" }
+    {
+      "text": "{attacker} cooked {victim} medium-well",
+      "rating": "crude"
+    },
+    {
+      "text": "{victim} roasted like a shitty marshmallow",
+      "rating": "filthy"
+    },
+    {
+      "text": "{victim} found out the fire wall is, in fact, hot",
+      "rating": "mild"
+    }
   ],
   "suicide": [
-    { "text": "{victim} committed vehicular suicide. Again.", "rating": "crude" },
-    { "text": "{victim} lost a fight with a wall. The wall didn't even try.", "rating": "mild" },
-    { "text": "{victim} fucked themselves, no help needed", "rating": "filthy" }
+    {
+      "text": "{victim} committed vehicular suicide. Again.",
+      "rating": "crude"
+    },
+    {
+      "text": "{victim} lost a fight with a wall. The wall didn't even try.",
+      "rating": "mild"
+    },
+    {
+      "text": "{victim} fucked themselves, no help needed",
+      "rating": "filthy"
+    }
   ],
   "engine": [
-    { "text": "{victim}'s engine finally gave up on them", "rating": "mild" },
-    { "text": "{victim}'s engine shat the bed", "rating": "crude" }
+    {
+      "text": "{victim}'s engine finally gave up on them",
+      "rating": "mild"
+    },
+    {
+      "text": "{victim}'s engine shat the bed",
+      "rating": "crude"
+    }
   ],
   "fall": [
-    { "text": "{victim} drove off the edge of the known world", "rating": "mild" }
+    {
+      "text": "{victim} drove off the edge of the known world",
+      "rating": "mild"
+    }
+  ],
+  "bomb": [
+    {
+      "text": "{victim} was holding the bomb. Was.",
+      "rating": "mild"
+    },
+    {
+      "text": "{victim} got blown to fucking confetti",
+      "rating": "filthy"
+    },
+    {
+      "text": "{victim} exploded like a gas-station burrito",
+      "rating": "crude"
+    }
+  ],
+  "flagGrab": [
+    {
+      "text": "{attacker} grabbed the flag",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} has the flag. Get the bastard.",
+      "rating": "crude"
+    }
+  ],
+  "flagSteal": [
+    {
+      "text": "{attacker} mugged {victim} for the flag",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} yanked the flag out of {victim}'s sweaty hands",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} stole {victim}'s flag and their fucking dignity",
+      "rating": "filthy"
+    }
+  ],
+  "flagDrop": [
+    {
+      "text": "{victim} dropped the flag like a dumbass",
+      "rating": "crude"
+    },
+    {
+      "text": "The flag is loose!",
+      "rating": "mild"
+    }
+  ],
+  "bombPass": [
+    {
+      "text": "{attacker} gave {victim} the bomb",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} regifted the bomb to {victim}",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} shoved a lit bomb up {victim}'s tailpipe",
+      "rating": "filthy"
+    }
+  ],
+  "infect": [
+    {
+      "text": "{attacker} infected {victim}",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} gave {victim} car herpes",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} sneezed in {victim}'s fucking mouth",
+      "rating": "filthy"
+    }
+  ],
+  "jugg": [
+    {
+      "text": "{attacker} is the Juggernaut now",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} took down the Juggernaut and the keys to the truck",
+      "rating": "crude"
+    }
   ]
 }

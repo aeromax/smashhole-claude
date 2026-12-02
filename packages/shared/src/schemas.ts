@@ -104,12 +104,25 @@ export const GraphicsConfigSchema = z.object({
 export type GraphicsConfig = z.infer<typeof GraphicsConfigSchema>;
 export type QualityName = GraphicsConfig['default'];
 
+const int = z.number().int();
 export const ModesConfigSchema = z.object({
   'free-roam': z.object({ name: z.string(), respawnSeconds: positive }),
   derby: z.object({
     name: z.string(), roundSeconds: positive, shrinkAfterSeconds: positive, shrinkToScale: z.number().min(0).max(1),
-    creditWindowSeconds: positive, wreckPoints: z.number().int(), winPoints: z.number().int(), rounds: z.number().int().positive(),
+    creditWindowSeconds: positive, wreckPoints: int, winPoints: int, rounds: int.positive(),
   }),
+  ctf: z.object({ name: z.string(), roundSeconds: positive, pickupRadius: positive, dropLockSeconds: positive, flagStealImpulse: positive, carrierSpeedScale: positive }),
+  'hot-potato': z.object({
+    name: z.string(), fuseMinSeconds: positive, fuseMaxSeconds: positive, fuseVisibleSeconds: positive, bombPassImpulse: positive,
+    nextBombSeconds: positive, surviveBlastPoints: int, winPoints: int,
+  }),
+  sumo: z.object({ name: z.string(), crumbleSeconds: positive, roundSeconds: positive, massScale: positive, damageScale: positive, winPoints: int, rounds: int.positive() }),
+  juggernaut: z.object({ name: z.string(), roundSeconds: positive, massScale: positive, torqueScale: positive, healthScale: positive, wreckPoints: int, killPoints: int }),
+  infection: z.object({ name: z.string(), roundSeconds: positive, infectImpulse: positive, massScale: positive, infectPoints: int, survivePoints: int, lastSurvivorPoints: int }),
+  /** After any flag/bomb/infection transfer, the new holder can't be claimed again for this long. */
+  claimImmunitySeconds: positive,
+  /** A hit claim between two cars further apart than this (server's latest snapshots) is rejected. */
+  claimMaxDistance: positive,
   countdownSeconds: positive,
   roundEndSeconds: positive,
   resultsSeconds: positive,
@@ -135,7 +148,10 @@ export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 export const RatingSchema = z.enum(['mild', 'crude', 'filthy']);
 export const LineSchema = z.object({ text: z.string().min(1), rating: RatingSchema });
 const lines = z.array(LineSchema).min(1);
-export const KillfeedPackSchema = z.object({ crash: lines, fire: lines, suicide: lines, engine: lines, fall: lines });
+export const KillfeedPackSchema = z.object({
+  crash: lines, fire: lines, suicide: lines, engine: lines, fall: lines, bomb: lines,
+  flagGrab: lines, flagSteal: lines, flagDrop: lines, bombPass: lines, infect: lines, jugg: lines,
+});
 export const TauntsPackSchema = z.object({ respawn: lines, spectate: lines });
 export type Line = z.infer<typeof LineSchema>;
 export type Rating = z.infer<typeof RatingSchema>;
@@ -215,13 +231,20 @@ export const MapDefSchema = z.object({
   name: z.string(),
   blurb: z.string(),
   modes: z.array(z.string()),
-  arena: z.object({ radiusX: positive, radiusZ: positive, wallSegments: z.number().int().min(8), wallHeight: positive, wallThickness: positive }),
+  /** Oval walled bowl (The Pit). */
+  arena: z.object({ radiusX: positive, radiusZ: positive, wallSegments: z.number().int().min(8), wallHeight: positive, wallThickness: positive }).optional(),
+  /** Disc over a drop (The Plate): a solid core plus outer rings that crumble one by one. */
+  plate: z.object({ coreRadius: positive, rings: z.number().int().min(0), ringWidth: positive, segments: z.number().int().min(8), thickness: positive }).optional(),
+  /** Below this height a car is out (Sumo) or put back on its spawn. */
+  killY: z.number().default(-20),
+  /** Where the CTF flag and Hot Potato bombs appear. */
+  center: vec3.default([0, 0, 0]),
   spawns: z.array(placed).min(1),
-  ramps: z.array(placed.extend({ width: positive, length: positive, height: positive })),
-  hayBales: z.array(vec3),
-  grandstands: z.array(placed.extend({ length: positive, rows: z.number().int().positive() })),
-  mud: z.array(z.object({ position: vec3, radius: positive })),
-  lightPoles: z.array(vec3),
+  ramps: z.array(placed.extend({ width: positive, length: positive, height: positive })).default([]),
+  hayBales: z.array(vec3).default([]),
+  grandstands: z.array(placed.extend({ length: positive, rows: z.number().int().positive() })).default([]),
+  mud: z.array(z.object({ position: vec3, radius: positive })).default([]),
+  lightPoles: z.array(vec3).default([]),
 });
 
 export type PhysicsConfig = z.infer<typeof PhysicsConfigSchema>;

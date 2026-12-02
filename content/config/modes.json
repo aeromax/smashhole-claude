@@ -10,6 +10,53 @@
     "winPoints": 3,
     "rounds": 3
   },
+  "ctf": {
+    "name": "Capture the Flag",
+    "roundSeconds": 240,
+    "pickupRadius": 3.5,
+    "dropLockSeconds": 1,
+    "flagStealImpulse": 5000,
+    "carrierSpeedScale": 0.9
+  },
+  "hot-potato": {
+    "name": "Hot Potato",
+    "fuseMinSeconds": 20,
+    "fuseMaxSeconds": 40,
+    "fuseVisibleSeconds": 5,
+    "bombPassImpulse": 3500,
+    "nextBombSeconds": 3,
+    "surviveBlastPoints": 1,
+    "winPoints": 3
+  },
+  "sumo": {
+    "name": "Sumo",
+    "crumbleSeconds": 30,
+    "roundSeconds": 240,
+    "massScale": 2,
+    "damageScale": 0.5,
+    "winPoints": 1,
+    "rounds": 5
+  },
+  "juggernaut": {
+    "name": "Juggernaut",
+    "roundSeconds": 360,
+    "massScale": 4,
+    "torqueScale": 3,
+    "healthScale": 3,
+    "wreckPoints": 1,
+    "killPoints": 5
+  },
+  "infection": {
+    "name": "Infection",
+    "roundSeconds": 240,
+    "infectImpulse": 3500,
+    "massScale": 1.5,
+    "infectPoints": 1,
+    "survivePoints": 3,
+    "lastSurvivorPoints": 2
+  },
+  "claimImmunitySeconds": 1.5,
+  "claimMaxDistance": 10,
   "countdownSeconds": 3,
   "roundEndSeconds": 5,
   "resultsSeconds": 12,

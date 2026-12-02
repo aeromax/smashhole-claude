@@ -5,6 +5,7 @@ import type { MapDef, Vec3 } from '@smashhole/shared';
 export interface Box { center: Vec3; half: Vec3; yaw: number; kind: 'wall' | 'stand' }
 
 export function arenaBoxes(map: MapDef): Box[] {
+  if (!map.arena) return [];
   const { radiusX, radiusZ, wallSegments, wallHeight, wallThickness } = map.arena;
   const boxes: Box[] = [];
   const point = (a: number) => [Math.cos(a) * radiusX, Math.sin(a) * radiusZ] as const;
@@ -44,4 +45,27 @@ export function rampPoints(r: MapDef['ramps'][number]): number[] {
 
 export function yawQuat(yaw: number) {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}
+
+export interface Segment { center: Vec3; half: Vec3; yaw: number; ring: number }
+
+/** The Plate's crumbling rings as boxes (outer chord width, so neighbours overlap instead of leaving gaps). Top surface at y = 0. */
+export function plateSegments(map: MapDef): Segment[] {
+  const p = map.plate;
+  if (!p) return [];
+  const out: Segment[] = [];
+  const dt = (Math.PI * 2) / p.segments;
+  for (let ring = 0; ring < p.rings; ring++) {
+    const r0 = p.coreRadius + ring * p.ringWidth, r1 = r0 + p.ringWidth, rm = (r0 + r1) / 2;
+    for (let j = 0; j < p.segments; j++) {
+      const a = (j + 0.5) * dt;
+      out.push({
+        center: [Math.cos(a) * rm, -p.thickness / 2, Math.sin(a) * rm],
+        half: [p.ringWidth / 2, p.thickness / 2, r1 * Math.tan(dt / 2)],
+        yaw: -a, // local +X points outward
+        ring,
+      });
+    }
+  }
+  return out;
 }

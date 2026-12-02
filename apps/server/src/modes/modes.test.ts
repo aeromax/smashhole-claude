@@ -2,14 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { modesConfig } from '@smashhole/shared';
 import { MatchState, Player } from '../rooms/state.ts';
 import { ClassicDerby } from './ClassicDerby.ts';
-import type { ModeContext } from './GameMode.ts';
+import type { GameEvent } from '@smashhole/shared';
+import type { GameMode, ModeContext } from './GameMode.ts';
+import { CaptureTheFlag } from './CaptureTheFlag.ts';
+import { HotPotato } from './HotPotato.ts';
+import { Sumo } from './Sumo.ts';
+import { Juggernaut } from './Juggernaut.ts';
+import { Infection } from './Infection.ts';
 
-function ctx(n: number) {
+function ctx(n: number, rolls: number[] = []) {
   const state = new MatchState();
-  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false }));
+  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '' }));
   let t = 0;
-  const c: ModeContext = { state, emit: () => {}, now: () => t, lastHit: new Map() };
-  return { c, state, advance: (s: number) => { t += s; } };
+  const events: GameEvent[] = [];
+  let mode: GameMode | undefined;
+  const c: ModeContext = {
+    state, emit: (e) => events.push(e), now: () => t, lastHit: new Map(), cars: new Map(),
+    // Mirrors MatchRoom: one wreck per life, then the mode hears about it.
+    wreck: (id, cause) => { const p = state.players.get(id); if (!p?.alive) return; mode!.onEvent({ type: 'wreck', victim: id, attacker: null, cause }); p.alive = false; },
+    respawn: (id) => { const p = state.players.get(id)!; p.life++; p.alive = true; },
+    random: () => rolls.shift() ?? 0,
+  };
+  const wreck = (victim: string, attacker: string | null) => {
+    const p = state.players.get(victim)!;
+    mode!.onEvent({ type: 'wreck', victim, attacker, cause: 'crash' });
+    p.alive = false;
+    if (mode!.respawns) c.respawn(victim);
+  };
+  const car = (id: string, pos: [number, number, number], vel: [number, number, number] = [0, 0, 0]) => c.cars.set(id, { pos, vel, at: t });
+  return { c, state, events, wreck, car, use: (m: GameMode) => { mode = m; m.onStart(); return m; }, advance: (s: number) => { t += s; mode?.onTick(s); } };
 }
 
 describe('ClassicDerby', () => {
@@ -49,5 +70,181 @@ describe('ClassicDerby', () => {
     d.onEvent({ type: 'wreck', victim: 'p0', attacker: 'p1', cause: 'crash' });
     d.onEvent({ type: 'wreck', victim: 'p0', attacker: 'p1', cause: 'crash' });
     expect(state.players.get('p1')!.score).toBe(modesConfig.derby.wreckPoints);
+  });
+});
+
+const roles = (st: MatchState) => [...st.players.entries()].filter(([, p]) => p.role).map(([id, p]) => `${id}:${p.role}`);
+
+describe('Capture the Flag (4 players)', () => {
+  it('grab, steal, immunity, drop and a full round: most seconds held wins', () => {
+    const { c, state, use, advance, car, wreck, events } = ctx(4);
+    state.mapId = 'the-pit';
+    const m = use(new CaptureTheFlag(c));
+    car('p0', [0, 1, 0]); car('p1', [20, 1, 0]); car('p2', [-20, 1, 0]); car('p3', [0, 1, 20]);
+    advance(0.1);
+    expect(state.holderId).toBe('p0');
+    advance(10);
+    // p1 rams the carrier: the steal goes to the car that drove into it.
+    car('p1', [3, 1, 0], [-15, 0, 0]); car('p0', [0, 1, 0], [2, 0, 0]);
+    m.onEvent({ type: 'contact', a: 'p0', b: 'p1', impulse: modesConfig.ctf.flagStealImpulse + 1 });
+    expect(state.holderId).toBe('p1');
+    // Immunity: p2's hit a moment later (and p0's own report of the same crash) changes nothing.
+    car('p2', [5, 1, 0], [-15, 0, 0]);
+    m.onEvent({ type: 'contact', a: 'p2', b: 'p1', impulse: 99999 });
+    m.onEvent({ type: 'contact', a: 'p1', b: 'p0', impulse: 99999 });
+    expect(state.holderId).toBe('p1');
+    expect(roles(state)).toEqual(['p1:carrier']);
+    // Below the threshold: no steal even after immunity.
+    advance(modesConfig.claimImmunitySeconds + 0.1);
+    m.onEvent({ type: 'contact', a: 'p2', b: 'p1', impulse: modesConfig.ctf.flagStealImpulse - 1 });
+    expect(state.holderId).toBe('p1');
+    advance(20);
+    // Carrier wrecks itself: flag drops where it was, can't be grabbed for a second.
+    car('p1', [30, 1, 5]);
+    advance(0.1);
+    wreck('p1', null);
+    expect(state.holderId).toBe('');
+    expect([state.objX, state.objZ]).toEqual([30, 5]);
+    car('p3', [30, 1, 5]);
+    advance(0.5);
+    expect(state.holderId).toBe('');
+    advance(modesConfig.ctf.dropLockSeconds);
+    expect(state.holderId).toBe('p3');
+    advance(modesConfig.ctf.roundSeconds);
+    expect(m.isRoundOver()).toBe(true);
+    const r = m.getResults();
+    expect(r.winner).toBe('p3');
+    expect(state.players.get('p0')!.score).toBe(10);
+    expect(state.players.get('p1')!.score).toBe(21);
+    expect(events.filter((e) => e.type === 'transfer').map((e) => e.type === 'transfer' && e.what)).toEqual(['flagGrab', 'flagSteal', 'flagDrop', 'flagGrab']);
+  });
+
+  it('a steal is never awarded to two players, whatever order the claims arrive in', () => {
+    for (let trial = 0; trial < 50; trial++) {
+      const { c, state, use, advance, car, events } = ctx(4);
+      state.mapId = 'the-pit';
+      const m = use(new CaptureTheFlag(c));
+      car('p0', [0, 1, 0]);
+      advance(0.1);
+      advance(modesConfig.claimImmunitySeconds + 0.1);
+      car('p1', [3, 1, 0], [-10, 0, 0]); car('p2', [-3, 1, 0], [10, 0, 0]); car('p3', [0, 1, 3], [0, 0, -10]);
+      // Every attacker's claim and every victim-side report, shuffled.
+      const claims = ['p1', 'p2', 'p3'].flatMap((x) => [{ a: x, b: 'p0' }, { a: 'p0', b: x }]).sort(() => Math.random() - 0.5);
+      for (const k of claims) m.onEvent({ type: 'contact', ...k, impulse: 20000 });
+      const steals = events.filter((e) => e.type === 'transfer' && e.what === 'flagSteal');
+      expect(steals.length).toBe(1);
+      expect(roles(state).length).toBe(1);
+    }
+  });
+});
+
+describe('Hot Potato (4 players)', () => {
+  it('passes on contact, blows the holder up, re-arms and ends with one car', () => {
+    // rolls: first holder p0 (0), fuse 20s (0); second holder index 1 of [p1,p2,p3] (0.4), fuse 20 (0); third p2 (0.0), fuse (0)
+    const { c, state, use, advance, events } = ctx(4, [0, 0, 0.4, 0, 0, 0]);
+    const m = use(new HotPotato(c));
+    advance(0.1);
+    expect(state.holderId).toBe('p0');
+    expect(state.fuse).toBe(-1); // hidden until the last seconds
+    advance(modesConfig.claimImmunitySeconds);
+    m.onEvent({ type: 'contact', a: 'p3', b: 'p0', impulse: modesConfig['hot-potato'].bombPassImpulse + 1 });
+    expect(state.holderId).toBe('p3');
+    // No pass-back inside the immunity window.
+    m.onEvent({ type: 'contact', a: 'p3', b: 'p0', impulse: 99999 });
+    expect(state.holderId).toBe('p3');
+    advance(16);
+    expect(state.fuse).toBeGreaterThan(0);
+    advance(4);
+    expect(state.players.get('p3')!.alive).toBe(false);
+    expect(score(state)).toEqual({ p0: 1, p1: 1, p2: 1, p3: 0 });
+    advance(modesConfig['hot-potato'].nextBombSeconds + 0.1);
+    expect(state.holderId).toBe('p1');
+    advance(21);
+    expect(state.players.get('p1')!.alive).toBe(false);
+    advance(modesConfig['hot-potato'].nextBombSeconds + 0.1);
+    expect(state.holderId).toBe('p0');
+    expect(m.isRoundOver()).toBe(false);
+    advance(21);
+    expect(m.isRoundOver()).toBe(true);
+    expect(m.getResults().winner).toBe('p2');
+    expect(score(state)).toEqual({ p0: 2, p1: 1, p2: 3 + modesConfig['hot-potato'].winPoints, p3: 0 });
+    expect(events.filter((e) => e.type === 'transfer').length).toBe(4);
+  });
+});
+
+const score = (st: MatchState) => Object.fromEntries([...st.players.entries()].map(([id, p]) => [id, p.score]));
+
+describe('Sumo (4 players)', () => {
+  it('crumbles a ring every 30 s and the last car on the plate wins', () => {
+    const { c, state, use, advance, wreck, events } = ctx(4);
+    state.mapId = 'the-plate';
+    const m = use(new Sumo(c));
+    expect(state.ringsLeft).toBe(4);
+    advance(modesConfig.sumo.crumbleSeconds + 0.1);
+    expect(state.ringsLeft).toBe(3);
+    wreck('p0', 'p1');
+    wreck('p2', null);
+    expect(m.isRoundOver()).toBe(false);
+    advance(modesConfig.sumo.crumbleSeconds);
+    expect(state.ringsLeft).toBe(2);
+    wreck('p3', 'p1');
+    expect(m.isRoundOver()).toBe(true);
+    expect(m.getResults().winner).toBe('p1');
+    expect(score(state)).toEqual({ p0: 0, p1: modesConfig.sumo.winPoints, p2: 0, p3: 0 });
+    expect(events.filter((e) => e.type === 'crumble').length).toBe(2);
+  });
+});
+
+describe('Juggernaut (4 players)', () => {
+  it('scores wrecks for the Juggernaut and crowns whoever kills it', () => {
+    const { c, state, use, advance, wreck } = ctx(4, [0.5]); // p2 starts as Juggernaut
+    const m = use(new Juggernaut(c));
+    expect(roles(state)).toEqual(['p2:jugg']);
+    wreck('p0', 'p2');
+    wreck('p1', 'p2');
+    expect(state.players.get('p2')!.score).toBe(2 * modesConfig.juggernaut.wreckPoints);
+    const life = state.players.get('p3')!.life;
+    wreck('p2', 'p3');
+    expect(roles(state)).toEqual(['p3:jugg']);
+    expect(state.players.get('p3')!.life).toBe(life + 1); // fresh truck
+    expect(state.players.get('p3')!.score).toBe(modesConfig.juggernaut.killPoints);
+    wreck('p0', 'p1'); // not the Juggernaut: no points
+    expect(state.players.get('p1')!.score).toBe(0);
+    advance(modesConfig.juggernaut.roundSeconds);
+    expect(m.isRoundOver()).toBe(true);
+    expect(m.getResults().winner).toBe('p3');
+  });
+});
+
+describe('Infection (4 players)', () => {
+  it('spreads by contact and wrecks; infected win when nobody is clean', () => {
+    const { c, state, use, advance, wreck } = ctx(4, [0]); // p0 patient zero
+    const m = use(new Infection(c));
+    expect(roles(state)).toEqual(['p0:infected']);
+    m.onEvent({ type: 'contact', a: 'p1', b: 'p0', impulse: modesConfig.infection.infectImpulse - 1 });
+    expect(roles(state)).toEqual(['p0:infected']);
+    m.onEvent({ type: 'contact', a: 'p1', b: 'p0', impulse: modesConfig.infection.infectImpulse + 1 });
+    expect(roles(state)).toEqual(['p0:infected', 'p1:infected']);
+    wreck('p2', 'p1');
+    expect(m.isRoundOver()).toBe(false);
+    advance(30);
+    wreck('p3', null); // last survivor drove off a ledge
+    expect(m.isRoundOver()).toBe(true);
+    const r = m.getResults();
+    expect(r.text).toContain('Infected win');
+    expect(r.text).toContain('p3');
+    expect(score(state)).toEqual({ p0: 1, p1: 1, p2: 0, p3: modesConfig.infection.lastSurvivorPoints });
+  });
+
+  it('survivors win if anyone is clean at the buzzer', () => {
+    const { c, state, use, advance } = ctx(4, [0]);
+    const m = use(new Infection(c));
+    m.onEvent({ type: 'contact', a: 'p0', b: 'p1', impulse: 99999 });
+    advance(modesConfig.infection.roundSeconds);
+    expect(m.isRoundOver()).toBe(true);
+    const r = m.getResults();
+    expect(r.text).toMatch(/Survivors win \(2 clean\)/);
+    expect(state.players.get('p2')!.score).toBe(modesConfig.infection.survivePoints);
+    expect(['p2', 'p3']).toContain(r.winner);
   });
 });

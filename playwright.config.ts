@@ -8,6 +8,7 @@ export default defineConfig({
   testDir: 'e2e',
   testIgnore: 'voice.spec.ts',
   timeout: 240_000,
+  workers: 1, // each test runs two software-GL browsers; in parallel they drop below real time
   use: {
     baseURL: `http://localhost:${CLIENT_PORT}`,
     launchOptions: { args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },

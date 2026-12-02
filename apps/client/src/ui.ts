@@ -1,15 +1,17 @@
-import { modesConfig, names } from '@smashhole/shared';
+import { MODES, modesConfig, names, type ModeId } from '@smashhole/shared';
 
 // Plain-DOM screens. Every player-supplied string goes through esc().
 
-export interface PlayerView { nickname: string; color: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number }
-export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string }
+export interface PlayerView { nickname: string; color: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string }
+export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string;
+  mapId: string; holderId: string; objOnGround: boolean; objX: number; objZ: number; immune: number; fuse: number; ringsLeft: number; objTimer: number }
 
 export const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 function setHtml(el: HTMLElement, html: string) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const modeName = (m: string) => (m === 'derby' ? modesConfig.derby.name : modesConfig['free-roam'].name);
+export const modeName = (m: string) => (modesConfig as unknown as Record<string, { name: string } | undefined>)[m]?.name ?? m;
+const SCORE_LABEL: Partial<Record<string, string>> = { ctf: 'Seconds', sumo: 'Rounds won' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const sorted = (st: MatchView) => [...st.players.entries()].sort((a, b) => b[1].score - a[1].score || a[1].slot - b[1].slot);
 
@@ -38,7 +40,7 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   });
 }
 
-export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: 'free-roam' | 'derby'): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface LobbyHandlers { color(c: string): void; ready(r: boolean): void; start(mode: ModeId): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
 export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
 const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
 const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
@@ -64,7 +66,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <h3>Paint</h3>
     <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
-    ${host ? `<h3>Host</h3><div class="row"><select data-act="mode" aria-label="Game mode"><option value="derby">${esc(modesConfig.derby.name)}</option></select>
+    ${host ? `<h3>Host</h3><div class="row"><select data-act="mode" aria-label="Game mode">${MODES.filter((m) => m !== 'free-roam').map((m) => `<option value="${m}">${esc(modeName(m))}</option>`).join('')}</select>
       <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}`;
   // Called every frame: only touch the DOM when something changed, so buttons stay put for hover, focus and clicks.
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
@@ -78,7 +80,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     else if (t.dataset.mic) h.micMode(t.dataset.mic as 'open' | 'ptt');
     else if (t.dataset.act === 'mictest') h.micTest(!v?.testing);
     else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
-    else if (t.dataset.act === 'start') h.start(($<HTMLSelectElement>('#lobby select').value as 'derby'));
+    else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select').value as ModeId);
     else if (t.dataset.act === 'copy') {
       void navigator.clipboard?.writeText(link);
       t.textContent = 'Copied!';
@@ -87,15 +89,30 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
   };
 }
 
-export function renderModeBar(st: MatchView) {
+/** The one line of mode status under the timer. */
+function objective(st: MatchView, me: string) {
+  const nick = (id: string) => (id === me ? 'You' : esc(st.players.get(id)?.nickname ?? '???'));
+  const playing = [...st.players.values()].filter((p) => p.alive && p.connected);
+  switch (st.mode) {
+    case 'ctf': return st.holderId ? `🚩 ${nick(st.holderId)}${st.holderId === me ? ' have the flag' : ' has the flag'}` : '🚩 Flag is loose';
+    case 'hot-potato': return st.holderId ? `💣 ${nick(st.holderId)}${st.fuse >= 0 ? ` · <span class="timer hot">${st.fuse.toFixed(1)}</span>` : ''}` : '💣 New bomb incoming';
+    case 'sumo': return st.ringsLeft > 0 ? `Ring crumbles in <span class="timer ${st.objTimer < 5 ? 'hot' : ''}">${Math.ceil(st.objTimer)}</span>` : 'Last ring standing';
+    case 'juggernaut': { const j = [...st.players.entries()].find(([, p]) => p.role === 'jugg'); return j ? `👑 ${nick(j[0])} is the Juggernaut` : ''; }
+    case 'infection': { const n = playing.filter((p) => p.role !== 'infected').length; return `☣️ ${n} survivor${n === 1 ? '' : 's'} left`; }
+    default: return `${playing.length} alive`;
+  }
+}
+
+export function renderModeBar(st: MatchView, me: string) {
   const el = $('#modebar');
   el.hidden = st.phase === 'lobby';
   if (el.hidden) return;
-  const alive = [...st.players.values()].filter((p) => p.alive && p.connected).length;
   const playing = st.phase === 'playing';
-  setHtml(el, `<span>${esc(modeName(st.mode === 'free-roam' && !playing ? 'derby' : st.mode))}</span>
-    <span>Round ${Math.max(1, st.round)}/${st.rounds}</span>
-    ${playing ? `<span class="timer ${st.arenaScale < 1 ? 'hot' : ''}">${clock(st.timeLeft)}</span><span>${alive} alive</span>` : ''}`);
+  const timed = st.mode !== 'hot-potato';
+  setHtml(el, `<span>${esc(modeName(st.mode))}</span>
+    ${st.rounds > 1 ? `<span>Round ${Math.max(1, st.round)}/${st.rounds}</span>` : ''}
+    ${playing && timed ? `<span class="timer ${st.arenaScale < 1 ? 'hot' : ''}">${clock(st.timeLeft)}</span>` : ''}
+    ${playing ? `<span>${objective(st, me)}</span>` : ''}`);
 }
 
 export function killfeed(text: string) {
@@ -117,7 +134,7 @@ export function banner(text: string, ms = 2500) {
 }
 
 function table(st: MatchView, me: string, v?: VoiceView) {
-  return `<table><thead><tr><th>Driver</th><th class="n">Score</th><th class="n">Wrecks</th><th class="n">Deaths</th></tr></thead><tbody>
+  return `<table><thead><tr><th>Driver</th><th class="n">${SCORE_LABEL[st.mode] ?? 'Score'}</th><th class="n">Wrecks</th><th class="n">Deaths</th></tr></thead><tbody>
     ${sorted(st).map(([id, p]) => `<tr class="${id === me ? 'me' : ''}"><td><span class="dot" style="display:inline-block;background:${esc(p.color)}"></span> ${esc(p.nickname)}
       ${voiceIcon(v, id)} ${muteBtn(v, id, me)}</td><td class="n">${p.score}</td><td class="n">${p.wrecks}</td><td class="n">${p.deaths}</td></tr>`).join('')}</tbody></table>`;
 }

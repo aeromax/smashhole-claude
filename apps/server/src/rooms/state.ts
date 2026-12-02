@@ -12,6 +12,7 @@ export const Player = schema({
   score: t.int16(),
   wrecks: t.uint16(),
   deaths: t.uint16(),
+  role: t.string(),   // Role: '' | carrier | bomb | jugg | infected
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 
@@ -26,5 +27,14 @@ export const MatchState = schema({
   timeLeft: t.number(),
   arenaScale: t.number(), // Derby fire wall: 1 = full arena
   winnerId: t.string(),
+  // Mode objects (only the fields the current mode uses are meaningful).
+  holderId: t.string(),   // flag carrier / bomb holder
+  objOnGround: t.boolean(), // CTF: flag lying at objX/objZ
+  objX: t.number(),
+  objZ: t.number(),
+  immune: t.number(),     // seconds the current holder can't be claimed from
+  fuse: t.number(),       // Hot Potato: seconds left, or -1 while still hidden
+  ringsLeft: t.uint8(),   // Sumo: outer rings still standing
+  objTimer: t.number(),   // Sumo: seconds to the next crumble
 }, 'MatchState');
 export type MatchState = SchemaType<typeof MatchState>;
