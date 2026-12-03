@@ -69,15 +69,15 @@ export function createScene(renderer: THREE.WebGLRenderer) {
 }
 
 const mapModels = import.meta.glob('../../../../content/maps/*/map.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-/** Marker and collider nodes from Blender (docs/MAPS.md): not drawn. GLTFLoader strips the '.' from "SPAWN.001". */
-const HIDDEN = /^(SPAWN|PROP|COLBOX|COL|CENTER|PICKUP|DROPOFF)(_|\d|$)/;
+/** Marker, collider and hazard nodes from Blender (docs/MAPS.md): not drawn. userData.name is the unsanitised glTF name. */
+const HIDDEN = /^(SPAWN|PROP|COLMESH|COLBOX|COL|CENTER|TAXI_PICKUP|TAXI_DROPOFF|HAZARD)(_|\.|$)/;
 
 /** A Blender-built map's visual model, added to `group` once it has loaded. */
 function loadMapModel(group: THREE.Group, url: string) {
   new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(({ scene }) => {
     const hidden: THREE.Object3D[] = [];
     scene.traverse((o) => {
-      if (HIDDEN.test(o.name)) hidden.push(o);
+      if (HIDDEN.test(String(o.userData.name ?? ''))) hidden.push(o);
       else if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
     });
     for (const o of hidden) o.removeFromParent();

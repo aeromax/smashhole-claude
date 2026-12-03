@@ -9,7 +9,7 @@ import { CarCamera } from './camera.ts';
 import { pollInput, type FrameInput } from './input.ts';
 import { GameAudio } from './audio.ts';
 import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
-import { yawQuat } from './sim/layout.ts';
+import { hazardAt, yawQuat } from './sim/layout.ts';
 import { ModeView } from './vfx/modeView.ts';
 import { NO_INPUT } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
@@ -532,7 +532,7 @@ function step(input: FrameInput) {
 
 // ---- Frame loop -------------------------------------------------------------------------
 const frames = new FrameStats();
-let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, seq = 0, orbit = 0, padReady = 0;
+let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, hazardIn = 0, seq = 0, orbit = 0, padReady = 0;
 const help = $('#help');
 setTimeout(() => help.classList.add('faded'), 12000);
 
@@ -645,6 +645,16 @@ renderer.setAnimationLoop((now) => {
     if (car.vehicle.position[1] < map.killY && !car.wrecked) {
       if (!respawning(st)) car.wreck('fall');
       else { const s = spawnFor(mine?.slot ?? 0); car.vehicle.place(s.position, s.yaw); car.snapshot(); car.snapshot(); }
+    }
+    // Map hazards (docs/MAPS.md): kill boxes wreck at once, damage boxes hurt the engine twice a second.
+    const hazard = car.wrecked ? undefined : hazardAt(map.hazards, car.vehicle.position);
+    hazardIn -= realDt;
+    if (hazard?.kill) car.wreck(hazard.cause);
+    else if (hazard && hazardIn <= 0) {
+      hazardIn = 0.5;
+      const ev = car.fireImpact(hazard.damage * 0.5);
+      car.applyImpact(ev);
+      room?.send(MSG.impact, ev);
     }
     // Report our own wreck exactly once per life.
     if (car.wrecked && wreckSentFor !== car.life) { wreckSentFor = car.life; room?.send(MSG.wrecked, { life: car.life, cause: car.wreckCause ?? 'crash' }); }

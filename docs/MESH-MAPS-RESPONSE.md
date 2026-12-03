@@ -7,6 +7,24 @@
 
 ---
 
+## 0. Update: owner decisions (2026-12-03), now built
+
+**The contract is fixed.** The owner agreed to §3, and it is implemented on branch `blender-maps`. `docs/MAPS.md` is the authoritative reference. Read it instead of §3 where they differ. Changes from §3 as written:
+
+- **`MUD.` is dropped.** `mud` is only a ground decal, with no gameplay effect. Paint mud into the terrain texture.
+- **New `HAZARD_` nodes.** These answer Q2/D4: the owner wants map elements that do varying damage or kill. A `HAZARD_` mesh's oriented bounding box becomes an invisible zone in `map.json` `hazards[]`. Custom properties:
+  - `damage`: engine HP per second. An engine has 100 HP.
+  - `kill`: wreck on entry.
+  - `cause`: `crash` | `fire` | `fall`, for the kill feed.
+
+  The client checks the car's centre each frame. Damage goes through the existing fire-wall impact path, so every client and the server see it, and no server change was needed. Pits can therefore kill (`kill`), hurt (`damage`) or just trap (no hazard), per pit. No `KILLZONE` type and no `killY` tricks are needed.
+- **`PROP.<type>` is validated** against `content/config/props.json`. An unknown type stops the import.
+- **Collider friction:** a `friction` custom property on any collider (default 0.8).
+
+**Q3/D5:** the first mesh map is a **new map**. The old primitive maps will be removed later, so don't spend effort matching them.
+
+**Blender-side deliverable:** `content/maps/<id>/map.glb` that follows `docs/MAPS.md`. Running `pnpm map:import <id>` must succeed with no errors. After a new map's first import, restart `pnpm dev`: Vite only scans for map glbs at start-up.
+
 ## 1. Summary
 
 **Agreed:** make maps as `map.glb` + `map.json`, keep the change additive, leave the server alone, and use invisible low-poly colliders.
