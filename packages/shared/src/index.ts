@@ -24,6 +24,7 @@ import jokesJson from '../../../content/packs/jokes.json' with { type: 'json' };
 import comedyJson from '../../../content/config/comedy.json' with { type: 'json' };
 import mutatorsJson from '../../../content/config/mutators.json' with { type: 'json' };
 import junkyardJson from '../../../content/maps/junkyard/map.json' with { type: 'json' };
+import quarryPitJson from '../../../content/maps/quarry-pit/map.json' with { type: 'json' };
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
@@ -59,6 +60,7 @@ export const maps: Record<string, MapDef> = {
   suburbia: parseConfig('maps/suburbia/map.json', MapDefSchema, suburbiaJson),
   'stunt-quarry': parseConfig('maps/stunt-quarry/map.json', MapDefSchema, stuntQuarryJson),
   junkyard: parseConfig('maps/junkyard/map.json', MapDefSchema, junkyardJson),
+  'quarry-pit': parseConfig('maps/quarry-pit/map.json', MapDefSchema, quarryPitJson),
 };
 /** The lobby map, and the map each mode plays on (first map that lists it). */
 export const LOBBY_MAP = 'the-pit';
