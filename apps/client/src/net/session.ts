@@ -34,6 +34,16 @@ export async function connect(code: string | undefined, nickname: string, passwo
   return room;
 }
 
+/**
+ * A computer driver: its own connection to the room, so the server scores, relays and wrecks it like anyone else, while
+ * this page simulates its car. Only the host may add one (`bot` names the host's session); it leaves when the host does.
+ */
+export async function joinBot(code: string, host: string, nickname: string, car?: string): Promise<Room> {
+  const room = await new Client(endpoint).joinById(code, { nickname, car, bot: host, password: localStorage.getItem('password') ?? '' });
+  room.onMessage('*', () => { /* everything a bot needs, the host's own connection already gets */ });
+  return room;
+}
+
 /** Ask the room for a LiveKit token; the server mints it for this connection's own session only. */
 export function fetchVoiceToken(room: Room) {
   return new Promise<{ token: string; url: string }>((resolve, reject) => {

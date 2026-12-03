@@ -1,4 +1,4 @@
-import { Room, type Client } from '@colyseus/core';
+import { CloseCode, Room, type Client } from '@colyseus/core';
 import {
   DEFAULT_CAR, FxSchema, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, StatSchema, WreckedSchema,
   comedyConfig, damageConfig, mutatorsConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
@@ -119,7 +119,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const out = new Uint8Array(bytes.byteLength + 1);
       out[0] = p.slot;
       out.set(bytes, 1);
-      this.broadcastBytes(MSG.snapshot, out, { except: client });
+      this.broadcastBytes(MSG.snapshot, out, { except: [client, ...this.botClients()] });
     });
 
     this.onMessage(MSG.impact, (client, raw: unknown) => {
@@ -156,7 +156,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.onMessageBytes(MSG.propState, (client, bytes: Uint8Array) => {
       const list = this.allow(client, MSG.propState) ? decodePropStates(bytes) : null;
       const ok = list && this.props.state(client.sessionId, list);
-      if (ok?.length) this.broadcastBytes(MSG.propState, encodePropStates(ok), { except: client });
+      if (ok?.length) this.broadcastBytes(MSG.propState, encodePropStates(ok), { except: [client, ...this.botClients()] });
     });
     this.onMessage(MSG.propBreak, (client, raw: unknown) => {
       const r = PropBreakSchema.safeParse(raw);
@@ -228,16 +228,19 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     return true;
   }
 
-  onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string }) {
+  onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string; bot?: string }) {
+    // A computer driver is a second connection from the host's page, which simulates its car (physics lives on clients).
+    const bot = typeof options?.bot === 'string' ? options.bot : '';
+    if (bot && (bot !== this.state.hostId || !this.clients.some((c) => c.sessionId === bot))) throw new Error('Only the host can add bots');
     const used = new Set([...this.state.players.values()].map((p) => p.slot));
     const slot = [...Array(serverConfig.maxPlayers).keys()].find((i) => !used.has(i)) ?? 0;
     const nickname = String(options?.nickname ?? '').trim().slice(0, 20) || `Idiot ${slot + 1}`;
     const color = typeof options?.color === 'string' && /^#[0-9a-f]{6}$/i.test(options.color) ? options.color : PALETTE[slot]!;
     const car = typeof options?.car === 'string' && carExists(options.car) ? options.car : DEFAULT_CAR;
     this.state.players.set(client.sessionId, new Player({
-      nickname, color, car, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, role: '', keep: 1, swaps: 0,
+      nickname, color, car, slot, ready: false, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, role: '', keep: 1, swaps: 0, bot,
     }));
-    if (!this.state.hostId) this.state.hostId = client.sessionId;
+    if (!this.state.hostId && !bot) this.state.hostId = client.sessionId;
     this.mode.onPlayerJoin(client.sessionId);
     // Late joiners rebuild everyone's dents from the impact log.
     client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
@@ -273,11 +276,16 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.props.release(client.sessionId);
     this.budgets.delete(client.sessionId);
     this.mode.onPlayerLeave(client.sessionId);
-    if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players.keys()][0] ?? '';
+    if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players].find(([, q]) => !q.bot)?.[0] ?? '';
+    // Bots go with the page that drives them.
+    for (const c of this.clients) if (this.state.players.get(c.sessionId)?.bot === client.sessionId) c.leave(CloseCode.CONSENTED);
     console.log(`[room ${this.roomId}] ${p?.nickname ?? client.sessionId} left`);
   }
 
   onDispose() { activeCodes.delete(this.roomId); }
+
+  /** Bot sockets live in the host's page, which already has every car: no point relaying snapshots to them. */
+  private botClients() { return this.clients.filter((c) => this.state.players.get(c.sessionId)?.bot); }
 
   /** Drop anything above rateLimitFactor x the expected rate so a buggy client can't flood the room. */
   private allow(client: Client, type: string) {

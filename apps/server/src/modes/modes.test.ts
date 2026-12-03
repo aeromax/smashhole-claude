@@ -16,7 +16,7 @@ import { damageConfig } from '@smashhole/shared';
 
 function ctx(n: number, rolls: number[] = []) {
   const state = new MatchState();
-  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '', keep: 1, swaps: 0 }));
+  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '', keep: 1, swaps: 0, bot: '' }));
   let t = 0;
   const events: GameEvent[] = [];
   let mode: GameMode | undefined;
