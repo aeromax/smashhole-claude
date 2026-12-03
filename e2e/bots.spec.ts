@@ -14,6 +14,7 @@ const botIds = () => [...window.__smashhole.room.state.players].filter(([, p]) =
 
 test('a single player adds bots, they drive, and a Derby round ends with them dented', async ({ page }) => {
   await page.goto('/?bots=2&quality=low');
+  await page.getByRole('button', { name: 'Multiplayer' }).click(); // the loading screen's mode menu
   await page.getByLabel('Nickname').fill('Solo');
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);

@@ -21,7 +21,7 @@ import { drawDamage } from './hud.ts';
 import { SnapshotBuffer } from './net/interp.ts';
 import { connect, fetchServerInfo, fetchVoiceToken, joinBot, roomCodeFromUrl, waitForServer } from './net/session.ts';
 import { boundsFor, drive, newMind, type Mind, type Rival } from './bots/brain.ts';
-import { hideLoading, showLoading } from './loading.ts';
+import { chooseMode, hideLoading, showLoading } from './loading.ts';
 import { initSettings } from './settingsUi.ts';
 import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
@@ -322,24 +322,31 @@ async function join() {
   let info = await fetchServerInfo();
   if (!info && auto) { showLoading('Waiting for the server…'); await waitForServer({ graceMs: 0 }); info = await fetchServerInfo(); }
   if (!info) {
+    await chooseMode(true);
     hideLoading();
     status.textContent = `${map.name} · offline (server unreachable)`;
     spawnLocal(0);
     return;
   }
-  let error: string | undefined;
+  let error: string | undefined, pick: 'single' | 'multi' | undefined, singleFailed = false;
   for (;;) {
     const code = roomCodeFromUrl();
-    hideLoading();
-    const form = auto ? { nickname: localStorage.getItem('nickname')!, password: localStorage.getItem('password') ?? '' }
-      : await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
-    showLoading(code ? `Joining room ${code}…` : 'Creating your room…');
+    // An invite link (/r/CODE) or a rejoin already says multiplayer; otherwise the loading screen asks.
+    if (!auto && !code && !pick) pick = await chooseMode(false);
+    const saved = { nickname: localStorage.getItem('nickname') || 'Driver', password: localStorage.getItem('password') ?? '', code: undefined as string | undefined };
+    // Free drive skips the form: a room of your own nobody else has the code for. The form still shows if it needs a password or that last failed.
+    const quick = auto || (pick === 'single' && !singleFailed && !(info.passwordRequired && !saved.password));
+    const form = quick ? saved : await ui.showJoin({ code, passwordRequired: info.passwordRequired, error, back: !code });
+    if (!form) { pick = undefined; error = undefined; singleFailed = false; continue; }
+    const target = code ?? form.code;
+    showLoading(target ? `Joining room ${target}…` : pick === 'single' ? 'Starting your game…' : 'Creating your room…');
     try {
-      room = await connect(code, form.nickname, form.password, auto);
+      room = await connect(target, form.nickname, form.password, auto);
       break;
     } catch (e) {
-      error = /password/i.test(String(e)) ? 'Wrong password.' : code ? `Couldn't join ${code}. Maybe it ended? Leave the code off to start a new room.` : String(e);
+      error = /password/i.test(String(e)) ? 'Wrong password.' : target ? `Couldn't join ${target}. Maybe it ended? Leave the code off to start a new room.` : String(e);
       if (code && !/password/i.test(String(e))) history.replaceState(null, '', '/');
+      singleFailed = pick === 'single';
       auto = false;
     }
   }

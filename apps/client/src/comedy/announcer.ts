@@ -41,8 +41,8 @@ export class Announcer {
     this.caption(text);
     if (clip) {
       this.lastClip.set(cue, clip);
-      void this.audio.playClip(`${endpoint}${clip}`).then((ok) => { if (!ok) this.audio.speak(text); });
-    } else { this.audio.stinger(); this.audio.speak(text); }
+      void this.audio.playClip(`${endpoint}${clip}`).then((ok) => { if (!ok) this.audio.stinger(); });
+    } else this.audio.stinger();
     return true;
   }
 }

@@ -18,9 +18,16 @@ const scoreText = (st: MatchView, n: number) => (MONEY_MODES.has(st.mode) ? doll
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const sorted = (st: MatchView) => [...st.players.entries()].sort((a, b) => b[1].score - a[1].score || a[1].slot - b[1].slot);
 
-export function showJoin(o: { code?: string; passwordRequired: boolean; error?: string }) {
+/** The nickname form, over the loading screen. Resolves null when the player goes Back to the mode menu. */
+export function showJoin(o: { code?: string; passwordRequired: boolean; error?: string; back: boolean }) {
   const form = $<HTMLFormElement>('#join');
   form.hidden = false;
+  $('#loading').classList.add('form');
+  $('#code-row').hidden = !!o.code;
+  $('#join-back').hidden = !o.back;
+  const codeInput = $<HTMLInputElement>('#room-code');
+  codeInput.value = '';
+  codeInput.oninput = () => { $('#join-go').textContent = o.code ? 'Join' : codeInput.value.trim() ? 'Join room' : 'Create room'; };
   $('#join-title').textContent = o.code ? `Join room ${o.code}` : names.name;
   $('#join-sub').textContent = o.code ? `Welcome to the ${names.mainEvent}.` : `Start a room, send the link, wreck your friends. The ${names.mainEvent} awaits.`;
   $('#join-go').textContent = o.code ? 'Join' : 'Create room';
@@ -30,7 +37,8 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   nick.value = localStorage.getItem('nickname') ?? '';
   $<HTMLInputElement>('#password').value = localStorage.getItem('password') ?? '';
   (nick.value ? $<HTMLButtonElement>('#join-go') : nick).focus();
-  return new Promise<{ nickname: string; password: string }>((resolve) => {
+  return new Promise<{ nickname: string; password: string; code?: string } | null>((resolve) => {
+    $('#join-back').onclick = () => { form.hidden = true; resolve(null); };
     form.onsubmit = (e) => {
       e.preventDefault();
       const nickname = nick.value.trim().slice(0, 20);
@@ -38,7 +46,7 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
       localStorage.setItem('nickname', nickname);
       localStorage.setItem('password', password);
       form.hidden = true;
-      resolve({ nickname, password });
+      resolve({ nickname, password, code: codeInput.value.trim().toUpperCase() || undefined });
     };
   });
 }

@@ -16,6 +16,7 @@ declare global { interface Window { __smashhole: Hook } }
 
 async function enter(page: Page, path: string, nickname: string) {
   await page.goto(`${path}?quality=low`);
+  if (!path.includes('/r/')) await page.getByRole('button', { name: 'Multiplayer' }).click(); // the loading screen's mode menu
   await page.getByLabel('Nickname').fill(nickname);
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
