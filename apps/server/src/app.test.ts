@@ -41,8 +41,24 @@ describe('server', () => {
   it('lets only the host add bots, never makes one host, and drops them when the host leaves', async () => {
     const host = await new Client(url).create(serverConfig.roomName, { nickname: 'Host' });
     const guest = await new Client(url).joinById(host.roomId, { nickname: 'Guest' });
-    await expect(new Client(url).joinById(host.roomId, { nickname: 'Sneaky', bot: guest.sessionId })).rejects.toThrow(/host/);
-    const bot = await new Client(url).joinById(host.roomId, { nickname: 'Dent Vader', bot: host.sessionId });
+    const tokenFor = (r: Room) => new Promise<string | undefined>((resolve) => {
+      const off = r.onMessage(MSG.botToken, (m: { token: string }) => { off(); resolve(m.token); });
+      r.send(MSG.botToken);
+      setTimeout(() => { off(); resolve(undefined); }, 500);
+    });
+    const joinAs = (owner: string, botToken?: string) => new Client(url).joinById(host.roomId, { nickname: 'Sneaky', bot: owner, botToken });
+    // The guest can't get a token, and the host's public id alone (no token, a made-up one) isn't enough.
+    expect(await tokenFor(guest)).toBeUndefined();
+    await expect(joinAs(host.sessionId)).rejects.toThrow(/host/);
+    await expect(joinAs(host.sessionId, 'f'.repeat(32))).rejects.toThrow(/host/);
+    // A real token works exactly once.
+    const token = (await tokenFor(host))!;
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    await expect(joinAs(guest.sessionId, token)).rejects.toThrow(/host/); // a host's token, claimed for someone else, is spent
+    await expect(joinAs(host.sessionId, token)).rejects.toThrow(/host/);
+    const fresh = (await tokenFor(host))!;
+    const bot = await new Client(url).joinById(host.roomId, { nickname: 'Dent Vader', bot: host.sessionId, botToken: fresh });
+    await expect(joinAs(host.sessionId, fresh)).rejects.toThrow(/host/);
     await until(() => guest.state.players.size === 3);
     expect(guest.state.players.get(bot.sessionId)?.bot).toBe(host.sessionId);
     expect(guest.state.players.get(guest.sessionId)?.bot).toBe('');

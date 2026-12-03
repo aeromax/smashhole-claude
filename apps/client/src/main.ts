@@ -440,7 +440,7 @@ async function addBot() {
   const name = botsConfig.names.find((n) => !taken.has(n)) ?? `Bot ${st.players.size + 1}`;
   const pick = garageList[Math.floor(Math.random() * garageList.length)]?.id;
   try {
-    const r = await joinBot(room.roomId, me, name, pick);
+    const r = await joinBot(room, name, pick);
     bots.set(r.sessionId, { id: r.sessionId, room: r, mind: newMind(), input: NO_INPUT, best: null, duty: newDuty() });
     r.onLeave(() => {
       const b = bots.get(r.sessionId);

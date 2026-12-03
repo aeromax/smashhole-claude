@@ -1,4 +1,5 @@
 import { CloseCode, Room, type Client } from '@colyseus/core';
+import { randomBytes } from 'node:crypto';
 import {
   DEFAULT_CAR, FxSchema, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, StatSchema, WreckedSchema,
   comedyConfig, damageConfig, mutatorsConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
@@ -31,6 +32,8 @@ import { listCars } from '../cars.ts';
 /** A car the garage offers: built-in box cars or published Car Prep cars. */
 const carExists = (id: string) => listCars().some((c) => c.def.id === id);
 
+/** How long a bot token stays good: long enough for one join round trip. */
+const BOT_TOKEN_MS = 10_000;
 const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O, they read like 1/0
 const activeCodes = new Set<string>();
@@ -50,7 +53,7 @@ export function passwordOk(given: unknown) {
 
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
-const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.hitClaim]: 20,
+const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.botToken]: 8, [MSG.hitClaim]: 20,
   [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30, [MSG.stat]: 2, [MSG.fx]: 12 };
 
 export class MatchRoom extends Room<{ state: MatchState }> {
@@ -77,6 +80,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     },
   });
   private lastResults: ResultsMsg | null = null;
+  /** One-time bot join tokens: token -> the host it was minted for and when it expires (ms). */
+  private readonly botTokens = new Map<string, { host: string; until: number }>();
   private rouletteIn = 0;
   /** What each player picked in the garage, while Car Roulette has swapped them. */
   private readonly picks = new Map<string, string>();
@@ -184,6 +189,16 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       this.broadcast(MSG.fx, { ...r.data, id: client.sessionId }, { except: client });
     });
 
+    // Bot tokens: only the host, over its own connection, can get one; each lets exactly one bot join, within a few seconds.
+    this.onMessage(MSG.botToken, (client) => {
+      if (!this.allow(client, MSG.botToken) || client.sessionId !== this.state.hostId) return;
+      const now = Date.now();
+      for (const [t, v] of this.botTokens) if (v.until < now) this.botTokens.delete(t);
+      const token = randomBytes(16).toString('hex');
+      this.botTokens.set(token, { host: client.sessionId, until: now + BOT_TOKEN_MS });
+      client.send(MSG.botToken, { token });
+    });
+
     // Voice tokens are minted for the sender's own session over its own connection: no way to ask for someone else's.
     this.onMessage(MSG.voiceToken, async (client) => {
       const p = this.state.players.get(client.sessionId);
@@ -228,12 +243,15 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     return true;
   }
 
-  onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string; bot?: string }) {
+  onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string; bot?: string; botToken?: string }) {
     // A computer driver is a second connection from the host's page, which simulates its car (physics lives on clients).
-    // ponytail: the host's id is public state, so anyone can join claiming to be its bot. That only gets them a 'bot' tag,
-    // no snapshot relays and removal when the host leaves: no powers a plain join lacks. A host-issued one-time token if bots ever get any.
+    // The host's id is public state, so a bot join must also carry a one-time token the host fetched over its own connection.
     const bot = typeof options?.bot === 'string' ? options.bot : '';
-    if (bot && (bot !== this.state.hostId || !this.clients.some((c) => c.sessionId === bot))) throw new Error('Only the host can add bots');
+    if (bot) {
+      const t = typeof options?.botToken === 'string' ? this.botTokens.get(options.botToken) : undefined;
+      if (t) this.botTokens.delete(options!.botToken!); // single use, even when the rest of the check fails
+      if (!t || t.host !== bot || t.until < Date.now() || bot !== this.state.hostId || !this.clients.some((c) => c.sessionId === bot)) throw new Error('Only the host can add bots');
+    }
     const used = new Set([...this.state.players.values()].map((p) => p.slot));
     const slot = [...Array(serverConfig.maxPlayers).keys()].find((i) => !used.has(i)) ?? 0;
     const nickname = String(options?.nickname ?? '').trim().slice(0, 20) || `Idiot ${slot + 1}`;
