@@ -9,10 +9,32 @@
   </head>
   <body>
     <div id="loading" role="status">
+      <div id="loading-art" aria-hidden="true">
+        <div class="bg"></div>
+        <div class="dirt"></div>
+        <div class="car"></div>
+        <div class="logo"></div>
+      </div>
+      <script>
+        // The layers' images come from style.css (so Vite bundles them); fetch all three now and fade the art in once they're decoded, not piece by piece.
+        { const art = document.getElementById('loading-art');
+        Promise.allSettled([...art.children].filter((el) => el.className !== 'dirt').map((el) => Object.assign(new Image(), { src: getComputedStyle(el).backgroundImage.slice(5, -2) }).decode())).then(() => art.classList.add('ready'));
+        // Dirt specks along the berm crest, which rises from about (55%, 92%) to (98%, 84%) of the art.
+        const r = (a, b) => a + Math.random() * (b - a), dirt = art.querySelector('.dirt');
+        for (let i = 0; i < 22; i++) {
+          const x = r(52, 98), p = document.createElement('i');
+          p.style.cssText = `--x:${x}%;--y:${92 - (x - 55) * 0.19 + r(-1, 1)}%;--s:${r(2, 5).toFixed(1)}px;--dx:${r(-14, -3)}vw;--dy:${r(-14, -4)}vh;--t:${r(4, 8).toFixed(1)}s;--d:-${r(0, 8).toFixed(1)}s`;
+          dirt.append(p);
+        } }
+      </script>
       <h1 id="loading-title">Smashhole</h1>
       <p id="loading-tip"></p>
       <div id="loading-bar"><div id="loading-fill"></div></div>
       <p id="loading-step">Loading…</p>
+      <div id="loading-menu">
+        <button type="button" id="pick-single" data-pick="single">Free drive</button>
+        <button type="button" id="pick-multi" data-pick="multi" class="ghost">Multiplayer</button>
+      </div>
     </div>
     <canvas id="scene" aria-label="3D arena"></canvas>
     <div id="hud">
@@ -53,9 +75,11 @@
       <h2 id="join-title"></h2>
       <p id="join-sub"></p>
       <label>Nickname <input id="nickname" name="nickname" maxlength="20" autocomplete="nickname" required /></label>
+      <label id="code-row">Friend's room code <input id="room-code" name="room-code" maxlength="4" autocomplete="off" placeholder="Leave empty to start a new room" /></label>
       <label id="password-row">Server password <input id="password" name="password" type="password" autocomplete="current-password" /></label>
       <p id="join-error" role="alert"></p>
       <button type="submit" id="join-go"></button>
+      <button type="button" id="join-back" class="ghost">Back</button>
     </form>
     <script type="module" src="/src/main.ts"></script>
   </body>

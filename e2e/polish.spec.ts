@@ -8,15 +8,27 @@ declare global { interface Window { __smashhole: { room: { sessionId: string; ro
 
 async function enter(page: Page, path: string, nickname: string) {
   await page.goto(path);
+  if (!path.includes('/r/')) await page.getByRole('button', { name: 'Multiplayer' }).click(); // the loading screen's mode menu
   await page.getByLabel('Nickname').fill(nickname);
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
 }
 
-test('loading screen gives way to the join form; settings persist and apply', async ({ page }) => {
+test('Free drive skips the form and drops you into a room of your own', async ({ page }) => {
   await page.goto('/?quality=low');
-  await expect(page.locator('#join')).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Free drive' }).click({ timeout: 60_000 });
+  await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
+  await expect(page.locator('#join')).toBeHidden();
   await expect(page.locator('#loading')).toBeHidden();
+});
+
+test('loading screen stays up with the mode menu, then the join form; settings persist and apply', async ({ page }) => {
+  await page.goto('/?quality=low');
+  await expect(page.getByRole('button', { name: 'Free drive' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('#loading-bar')).toBeHidden();
+  await page.getByRole('button', { name: 'Multiplayer' }).click();
+  await expect(page.locator('#join')).toBeVisible();
+  await expect(page.locator('#loading')).toBeVisible(); // the art stays behind the form
   await page.getByLabel('Nickname').fill('Setter');
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);

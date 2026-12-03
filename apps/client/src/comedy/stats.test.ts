@@ -52,7 +52,7 @@ describe('announcer rules', () => {
   });
   it('Announcer plays a clip when one exists, falls back to the caption otherwise, and throttles', () => {
     const calls: string[] = [];
-    const audio = { stopAnnouncer: () => calls.push('stop'), stinger: () => calls.push('stinger'), speak: (t: string) => calls.push(`say:${t}`), playClip: async (u: string) => { calls.push(`clip:${u}`); return true; } };
+    const audio = { stopAnnouncer: () => calls.push('stop'), stinger: () => calls.push('stinger'), playClip: async (u: string) => { calls.push(`clip:${u}`); return true; } };
     const caps: string[] = [];
     const a = new Announcer(audio as never, (t) => caps.push(t));
     a.clips = { wreck: ['/c/1.ogg'] };
@@ -60,7 +60,7 @@ describe('announcer rules', () => {
     expect(a.cue('big_air', 'Up', '', 11_000)).toBe(false); // inside the gap
     expect(a.cue('rollover', 'Over', '', 14_001)).toBe(true);
     expect(a.cue('winner', 'Win', '', 14_100)).toBe(true); // priority
-    expect(calls).toEqual(['clip:/c/1.ogg', 'stinger', 'say:Over', 'stop', 'stinger', 'say:Win']);
+    expect(calls).toEqual(['clip:/c/1.ogg', 'stinger', 'stop', 'stinger']);
     expect(caps).toEqual(['Boom', 'Over', 'Win']);
     expect(a.played.map((p) => p.cue)).toEqual(['wreck', 'rollover', 'winner']);
   });

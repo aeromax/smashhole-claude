@@ -6,5 +6,5 @@ Drop your own recordings in `announcer/<cue>/*.ogg` (`.mp3` and `.wav` work too)
 `winner`, `loser`). The server lists the folder on every `/api/announcer` request, so a new clip shows up for the next
 player who loads the game: no restart and no code change.
 
-A cue with no clips falls back to the matching line in `announcer.json`, shown as a caption and read out by the browser's
-speech synthesis. A cue with clips plays a random clip, never the same one twice in a row.
+A cue with no clips shows the matching line from `announcer.json` as a caption over a short stinger sound. A cue with clips
+plays a random clip, never the same one twice in a row; the caption shows either way.

@@ -13,6 +13,7 @@ test('a single-mesh model goes through Car Prep into the garage, drives and crum
 
   // The game: pick it in the garage, then hit the bowl wall.
   await page.goto('/?quality=low');
+  await page.getByRole('button', { name: 'Multiplayer' }).click();
   await page.getByLabel('Nickname').fill('Undertaker');
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!(window as unknown as { __smashhole?: { car?: unknown } }).__smashhole?.car);
