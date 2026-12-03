@@ -12,7 +12,7 @@ import { TaxiFromHell } from './modes/TaxiFromHell.ts';
 /** A room's worth of wiring: modes emit through the comedy layer exactly as MatchRoom does. */
 function room(n: number, filth: Rating = 'filthy', seed = 1) {
   const state = new MatchState();
-  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `Pl${i}`, color: '#123456', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '', keep: 1, swaps: 0 }));
+  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `Pl${i}`, color: '#123456', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '', keep: 1, swaps: 0, bot: '' }));
   state.filth = filth;
   let t = 0, s = seed;
   const random = () => ((s = (s * 16807) % 2147483647) / 2147483647);

@@ -16,6 +16,7 @@ export const Player = schema({
   role: t.string(),   // Role: '' | carrier | bomb | jugg | infected
   keep: t.number(),   // Car Roulette: share of health this life's car starts with (1 = fresh)
   swaps: t.uint16(),  // Car Roulette: bumps with `life`, so the client spawns the new car where the old one was
+  bot: t.string(),    // '' for people; for a computer driver, the session id of the host whose page drives it
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 

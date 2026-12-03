@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  DEFAULT_CAR, LOBBY_MAP, MSG, cars, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
+  DEFAULT_CAR, LOBBY_MAP, MSG, botsConfig, cars, serverConfig, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
   type FxMsg, type GameEvent, type ImpactEvent, type MutatorId, type ResultsMsg, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
@@ -11,7 +11,7 @@ import { GameAudio } from './audio.ts';
 import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
 import { yawQuat } from './sim/layout.ts';
 import { ModeView } from './vfx/modeView.ts';
-import { NO_INPUT } from './sim/vehicle.ts';
+import { NO_INPUT, rotate, type DriveInput } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
 import { Effects } from './vfx/effects.ts';
 import { createPost } from './vfx/post.ts';
@@ -19,7 +19,8 @@ import { FireWall } from './vfx/fireWall.ts';
 import { Debris } from './debris.ts';
 import { drawDamage } from './hud.ts';
 import { SnapshotBuffer } from './net/interp.ts';
-import { connect, fetchServerInfo, fetchVoiceToken, roomCodeFromUrl, waitForServer } from './net/session.ts';
+import { connect, fetchServerInfo, fetchVoiceToken, joinBot, roomCodeFromUrl, waitForServer } from './net/session.ts';
+import { boundsFor, drive, newMind, type Mind, type Rival } from './bots/brain.ts';
 import { chooseMode, hideLoading, showLoading } from './loading.ts';
 import { initSettings } from './settingsUi.ts';
 import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
@@ -165,7 +166,16 @@ let husks: Car[] = [];
 interface Remote { id: string; buffer: SnapshotBuffer; car?: Car; pending: ImpactEvent[] }
 const remotes = new Map<string, Remote>();
 let offlineRespawn = -1;
-let wreckSentFor = -1;
+/** What a page owes the room for each car it drives (its own, its bots): one wreck report per life, snapshots, health, fire-wall burns. */
+interface Duty { wreckSentFor: number; sendIn: number; hpIn: number; burnIn: number; seq: number }
+const newDuty = (): Duty => ({ wreckSentFor: -1, sendIn: 0, hpIn: 0, burnIn: 0, seq: 0 });
+const duty = newDuty();
+type Hit = { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null };
+/** Computer drivers this page simulates (host only). Each has its own connection, so to the server it's just another player. */
+interface Bot { id: string; room: Room; mind: Mind; car?: Car; input: DriveInput; best: Hit | null; duty: Duty }
+const bots = new Map<string, Bot>();
+/** `?bots=N`: add N computer drivers once the room is up (the "Vs computer" entry point). Read now: joining rewrites the URL. */
+const botsWanted = Math.max(0, Math.floor(Number(new URLSearchParams(location.search).get('bots')) || 0));
 let spectateIndex = 0;
 let killCamTarget: string | null = null;
 let voice: VoiceChat | undefined;
@@ -202,17 +212,22 @@ function scalesFor(id: string): [number, number, number] {
   return [1, 1, 1];
 }
 /** Sumo halves damage; the Juggernaut has 3x health. Applied by the victim before sending, so every client dents the same. */
-function damageScale(): number {
+function damageScale(id = me): number {
   const st = state();
   if (st?.phase !== 'playing') return 1;
   if (mutOn('bouncy-castle')) return MC['bouncy-castle'].damageScale;
   const k = mutOn('glass-cannons') ? MC['glass-cannons'].damageScale : 1;
   if (st.mode === 'sumo') return modesConfig.sumo.damageScale * k;
-  return (roleOf(me) === 'jugg' ? 1 / modesConfig.juggernaut.healthScale : 1) * k;
+  return (roleOf(id) === 'jugg' ? 1 / modesConfig.juggernaut.healthScale : 1) * k;
 }
 const CLAIM_MODES = new Set(['ctf', 'hot-potato', 'infection']);
 const claimImpulse = Math.min(modesConfig.ctf.flagStealImpulse, modesConfig['hot-potato'].bombPassImpulse, modesConfig.infection.infectImpulse);
 const claimCooldown = new Map<string, number>();
+const botByChassis = (c: { parent(): { handle: number } | null } | null) => {
+  const h = c?.parent()?.handle;
+  for (const b of bots.values()) if (b.car && b.car.vehicle.body.handle === h) return b;
+  return undefined;
+};
 const remoteByChassis = (c: { parent(): { handle: number } | null } | null) => {
   const h = c?.parent()?.handle;
   for (const r of remotes.values()) if (r.car && r.car.vehicle.body.handle === h) return r;
@@ -225,7 +240,7 @@ function spawnLocal(life: number) {
   const pick = carFor(me);
   car = new Car(ctx, pick.def, spawnFor(p?.slot ?? 0), { id: me, life, color: p?.color, asset: pick.asset, ...carOpts() });
   carryOver(car, me);
-  wreckSentFor = -1;
+  duty.wreckSentFor = -1;
   goneSeen = 0;
 }
 
@@ -249,6 +264,8 @@ function onGameEvent(e: GameEvent) {
     const r = remotes.get(e.victim);
     if (r?.car && !r.car.wrecked) r.car.wreck(e.cause);
     if (e.victim === me && car && !car.wrecked) car.wreck(e.cause); // server-side wrecks (the bomb)
+    const bc = bots.get(e.victim)?.car;
+    if (bc && !bc.wrecked) bc.wreck(e.cause);
     if (e.seq !== undefined) recordClip({ seq: e.seq, victim: e.victim, attacker: e.attacker, impulse: e.impulse ?? 0 });
     if (e.victim === me) {
       killCamTarget = e.attacker;
@@ -344,7 +361,7 @@ async function join() {
   room.onMessage(MSG.snapshot, (bytes: Uint8Array) => {
     const s = decodeSnapshot(bytes, 1);
     const id = [...(state()?.players.entries() ?? [])].find(([, p]) => p.slot === bytes[0])?.[0];
-    if (!s || !id || id === me) return;
+    if (!s || !id || id === me || bots.has(id)) return; // our own bots' cars are simulated right here
     netStats.snapshot(id);
     let r = remotes.get(id);
     if (!r) remotes.set(id, (r = { id, buffer: new SnapshotBuffer(), pending: [] }));
@@ -362,6 +379,7 @@ async function join() {
   room.onMessage(MSG.impact, (ev: ImpactEvent) => applyNetImpact(ev));
   room.onMessage(MSG.impactLog, (log: Record<string, ImpactEvent[]>) => {
     for (const [id, evs] of Object.entries(log)) {
+      if (bots.has(id)) continue;
       if (!remotes.has(id)) remotes.set(id, { id, buffer: new SnapshotBuffer(), pending: [] });
       for (const ev of evs) applyNetImpact(ev);
     }
@@ -387,6 +405,7 @@ async function join() {
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
   spawnLocal(myPlayer()!.life);
   hideLoading();
+  for (let i = 0; i < botsWanted; i++) await addBot();
   // Voice: token from our server, then LiveKit (the mic prompt appears here, as the spec's join flow says).
   voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
   if (info.voice) {
@@ -413,10 +432,60 @@ const lobby: ui.LobbyHandlers = {
   mutators: (ids) => room?.send(MSG.host, { action: 'mutators', mutators: ids }),
   randomMutators: () => room?.send(MSG.host, { action: 'mutators', random: true }),
   again: () => room?.send(MSG.host, { action: 'again' }),
+  addBot: () => void addBot(),
+  removeBot: () => { const b = [...bots.values()].pop(); if (b) void b.room.leave(); },
   mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
   micMode: (m) => voice?.setMode(m),
   micTest: (on) => { micTesting = on; voice?.micTest(on); },
 };
+
+/** Host only: open a bot's connection. The room is capped at maxPlayers, bots included. */
+async function addBot() {
+  const st = state();
+  if (!room || !st || st.hostId !== me || st.players.size >= serverConfig.maxPlayers) return;
+  const taken = new Set([...st.players.values()].map((p) => p.nickname));
+  const name = botsConfig.names.find((n) => !taken.has(n)) ?? `Bot ${st.players.size + 1}`;
+  const pick = garageList[Math.floor(Math.random() * garageList.length)]?.id;
+  try {
+    const r = await joinBot(room, name, pick);
+    bots.set(r.sessionId, { id: r.sessionId, room: r, mind: newMind(), input: NO_INPUT, best: null, duty: newDuty() });
+    r.onLeave(() => {
+      const b = bots.get(r.sessionId);
+      if (b?.car) { if (b.car.wrecked) husks.push(b.car); else b.car.dispose(); }
+      bots.delete(r.sessionId);
+    });
+  } catch (e) { console.warn('Could not add a bot:', e); }
+}
+
+/** A bot's car follows its player's life like ours does; its brain reads the arena and every other living car. */
+function thinkBots(st: ui.MatchView | undefined, locked: boolean, dtSec: number) {
+  const living: { id: string; car: Car; vel: [number, number] }[] = [];
+  if (car && !car.wrecked) { const v = car.vehicle.body.linvel(); living.push({ id: me, car, vel: [v.x, v.z] }); }
+  for (const r of remotes.values()) if (r.car && !r.car.wrecked) { const v = r.car.remotePose?.vel ?? [0, 0, 0]; living.push({ id: r.id, car: r.car, vel: [v[0], v[2]] }); }
+  for (const b of bots.values()) if (b.car && !b.car.wrecked) { const v = b.car.vehicle.body.linvel(); living.push({ id: b.id, car: b.car, vel: [v.x, v.z] }); }
+  const bounds = boundsFor(map, ringsStanding);
+  for (const b of bots.values()) {
+    const p = st?.players.get(b.id);
+    if (!p) continue; // not in the state yet
+    if (!b.car || b.car.life !== p.life) {
+      if (b.car) { if (b.car.wrecked) husks.push(b.car); else b.car.dispose(); }
+      const pick = carFor(b.id);
+      b.car = new Car(ctx, pick.def, spawnFor(p.slot), { id: b.id, life: p.life, color: p.color, asset: pick.asset, ...carOpts() });
+      carryOver(b.car, b.id);
+      b.mind = newMind();
+      b.duty.wreckSentFor = -1;
+    }
+    const v = b.car.vehicle;
+    if (!b.car.wrecked) v.setScales(...scalesFor(b.id));
+    if (locked || b.car.wrecked) { b.input = { ...NO_INPUT, handbrake: locked }; continue; }
+    const pos = v.body.translation(), fwd = rotate(v.body.rotation(), [0, 0, 1]);
+    const rivals: Rival[] = living.filter((o) => o.id !== b.id && st?.players.get(o.id)?.alive !== false)
+      .map((o) => ({ id: o.id, pos: [o.car.root.position.x, o.car.root.position.z], vel: o.vel, health: st?.players.get(o.id)?.health ?? 1 }));
+    const d = drive(b.mind, { pos: [pos.x, pos.z], yaw: Math.atan2(fwd[0], fwd[2]), speed: v.speed, upY: v.up[1] }, rivals, bounds, dtSec, botsConfig);
+    b.input = d.input;
+    if (d.reset && roleOf(b.id) !== 'jugg') v.reset();
+  }
+}
 
 const voiceWorld: VoiceWorld = {
   positionOf: (id) => {
@@ -450,6 +519,7 @@ function step(input: FrameInput) {
     if (pose && r.car) r.car.driveRemote(pose);
   }
   car?.vehicle.step(input, dt);
+  for (const b of bots.values()) b.car?.vehicle.step(b.input, dt);
   for (const h of husks) if (!h.remote) h.vehicle.step(NO_INPUT, dt);
   const chassis = car && !car.wrecked ? Array.from({ length: car.vehicle.body.numColliders() }, (_, i) => car!.vehicle.body.collider(i)) : [];
   props.beforeStep(chassis);
@@ -462,12 +532,13 @@ function step(input: FrameInput) {
   let brokeThrough = false;
   world.step(queue);
 
-  let best: { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null } | null = null;
+  let best: Hit | null = null;
   scrape *= 0.85;
   queue.drainContactForceEvents((e) => {
-    if (!car) return;
     const c1 = world.getCollider(e.collider1()), c2 = world.getCollider(e.collider2());
-    if (!c1 || !c2 || !(car.isChassis(c1) || car.isChassis(c2))) return;
+    if (!c1 || !c2) return;
+    for (const bot of bots.values()) botContact(bot, c1, c2, e.totalForceMagnitude() * dt, e.maxForceDirection(), now);
+    if (!car || !(car.isChassis(c1) || car.isChassis(c2))) return;
     const other = car.isChassis(c1) ? c2 : c1;
     const remote = remoteByChassis(other);
     let impulse = e.totalForceMagnitude() * dt;
@@ -476,26 +547,11 @@ function step(input: FrameInput) {
       const heading = new THREE.Vector3(before.x, 0, before.z);
       if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(e.maxForceDirection()))) brokeThrough = true;
     }
-    let found = false;
-    world.contactPair(c1, c2, (m) => { const p = m.numSolverContacts() > 0 ? m.solverContactPoint(0) : null; if (!found && p) { pt.copy(p); found = true; } });
-    if (!found) pt.copy(car.vehicle.body.translation());
+    pt.copy(contactPoint(c1, c2, car));
     dir.copy(e.maxForceDirection());
     if (remote?.car) {
       car.lastAttacker = remote.id;
-      // Collision boost: remote cars are kinematic here, so add the shove their mass and closing speed deserve.
-      const cd = boostCooldown.get(remote.id) ?? 0;
-      const rv = remote.car.remotePose?.vel ?? [0, 0, 0];
-      const away = new THREE.Vector3().copy(car.vehicle.body.translation()).sub(remote.car.vehicle.body.translation()).setY(0).normalize();
-      const closing = rv[0] * away.x + rv[2] * away.z;
-      if (now > cd && closing > 1) {
-        const k = netConfig.remoteHitBoost * closing * remote.car.def.mass * scalesFor(remote.id)[0];
-        car.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
-        // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
-        // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
-        const mr = remote.car.def.mass * scalesFor(remote.id)[0], ml = car.vehicle.body.mass();
-        impulse = Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
-        boostCooldown.set(remote.id, now + 300);
-      }
+      impulse = shove(car, remote, impulse, now, remote.id);
       // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
       const st = state();
       if (room && st?.phase === 'playing' && CLAIM_MODES.has(st.mode) && impulse >= claimImpulse && now > (claimCooldown.get(remote.id) ?? 0)) {
@@ -504,7 +560,7 @@ function step(input: FrameInput) {
       }
     }
     if (impulse >= D.minImpulse) {
-      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote?.id ?? null };
+      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote?.id ?? botByChassis(other)?.id ?? null };
     } else if (impulse >= D.scrape.minImpulse && Math.abs(car.vehicle.speed) > D.scrape.minSpeed) {
       scrape = Math.max(scrape, Math.min(1, impulse / D.minImpulse) + 0.15);
       if (sparkCooldown <= 0) { effects.sparks(pt, new THREE.Vector3(0, 1, 0).add(dir.clone().multiplyScalar(-0.5)), 8); sparkCooldown = 0.06; }
@@ -512,11 +568,11 @@ function step(input: FrameInput) {
   });
   // Smashed through a wall or fence: keep most of the speed instead of stopping dead.
   if (brokeThrough && car && before) car.vehicle.body.setLinvel({ x: before.x * propsConfig.breakSpeedKeep, y: before.y, z: before.z * propsConfig.breakSpeedKeep }, true);
-  const b = best as { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null } | null;
+  const b = best as Hit | null;
   if (b && car && !car.wrecked) {
     // Rule one: the victim decides its own damage, then tells everyone.
     if (b.attacker) car.lastAttacker = b.attacker;
-    else if (car.lastAttacker && !remotes.has(car.lastAttacker)) car.lastAttacker = null;
+    else if (car.lastAttacker && !remotes.has(car.lastAttacker) && !bots.has(car.lastAttacker)) car.lastAttacker = null;
     const ev = car.impactFromContact(b.point, b.dir, b.impulse);
     if (!b.attacker) ev.attackerId = null;
     const k = damageScale();
@@ -532,14 +588,100 @@ function step(input: FrameInput) {
     }
     if (b.impulse > D.slowmo.impulse) slowmo = D.slowmo.seconds;
   }
+  // Bots decide their own damage too, through their own connections.
+  for (const bot of bots.values()) {
+    const h = bot.best, c = bot.car;
+    bot.best = null;
+    if (!h || !c || c.wrecked) continue;
+    if (h.attacker) c.lastAttacker = h.attacker;
+    const ev = c.impactFromContact(h.point, h.dir, h.impulse);
+    ev.attackerId = h.attacker;
+    const k = damageScale(bot.id);
+    if (k !== 1) { ev.impulse = D.minImpulse + (ev.impulse - D.minImpulse) * k; ev.magnitude *= k; }
+    c.applyImpact(ev);
+    bot.room.send(MSG.impact, ev);
+    effects.sparks(h.point, h.dir.clone().negate(), Math.min(60, 10 + h.impulse / 600));
+  }
   car?.snapshot();
+  for (const bot of bots.values()) bot.car?.snapshot();
   for (const r of remotes.values()) r.car?.snapshot();
   for (const h of husks) h.snapshot();
 }
 
+/** Where two colliders touch, or the car's centre if Rapier has no solver contact for them. */
+function contactPoint(c1: Parameters<typeof world.contactPair>[0], c2: Parameters<typeof world.contactPair>[1], c: Car) {
+  let p: { x: number; y: number; z: number } | null = null;
+  world.contactPair(c1, c2, (m) => { if (!p && m.numSolverContacts() > 0) p = m.solverContactPoint(0); });
+  return new THREE.Vector3().copy(p ?? c.vehicle.body.translation());
+}
+
+/**
+ * Collision boost: remote cars are kinematic here, so give `self` the shove their mass and closing speed deserve, and
+ * return the impulse to count. `key` rate-limits it per pair of cars.
+ */
+function shove(self: Car, remote: Remote, impulse: number, now: number, key: string) {
+  const rv = remote.car!.remotePose?.vel ?? [0, 0, 0];
+  const away = new THREE.Vector3().copy(self.vehicle.body.translation()).sub(remote.car!.vehicle.body.translation()).setY(0).normalize();
+  const closing = rv[0] * away.x + rv[2] * away.z;
+  if (now <= (boostCooldown.get(key) ?? 0) || closing <= 1) return impulse;
+  const k = netConfig.remoteHitBoost * closing * remote.car!.def.mass * scalesFor(remote.id)[0];
+  self.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
+  boostCooldown.set(key, now + 300);
+  // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
+  // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
+  const mr = remote.car!.def.mass * scalesFor(remote.id)[0], ml = self.vehicle.body.mass();
+  return Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
+}
+
+/** A bot's side of one contact: keep the step's biggest hit, with whoever caused it (a remote, us, or another bot). */
+function botContact(bot: Bot, c1: Parameters<typeof world.contactPair>[0], c2: Parameters<typeof world.contactPair>[1], force: number, fdir: { x: number; y: number; z: number }, now: number) {
+  const c = bot.car;
+  if (!c || c.wrecked || !(c.isChassis(c1) || c.isChassis(c2))) return;
+  const other = c.isChassis(c1) ? c2 : c1;
+  const remote = remoteByChassis(other);
+  const impulse = remote?.car ? shove(c, remote, force, now, `${bot.id}>${remote.id}`) : force;
+  if (impulse < D.minImpulse || (bot.best && bot.best.impulse >= impulse)) return;
+  const attacker = remote?.id ?? (car?.isChassis(other) ? me : botByChassis(other)?.id) ?? null;
+  bot.best = { impulse, point: contactPoint(c1, c2, c), dir: new THREE.Vector3().copy(fdir), attacker };
+}
+
+/** Per frame for a car this page drives: falls, the one wreck report per life, snapshots, health, the Derby fire wall. */
+function carDuties(c: Car, d: Duty, conn: Room | undefined, slot: number, brake: number, st: ui.MatchView | undefined, realDt: number) {
+  if (c.vehicle.position[1] < map.killY && !c.wrecked) {
+    if (!respawning(st)) c.wreck('fall');
+    else { const s = spawnFor(slot); c.vehicle.place(s.position, s.yaw); c.snapshot(); c.snapshot(); }
+  }
+  if (c.wrecked && d.wreckSentFor !== c.life) { d.wreckSentFor = c.life; conn?.send(MSG.wrecked, { life: c.life, cause: c.wreckCause ?? 'crash' }); }
+  // Snapshots at 30 Hz.
+  d.sendIn -= realDt;
+  if (conn && d.sendIn <= 0) {
+    d.sendIn += 1 / netConfig.snapshotHz;
+    if (d.sendIn < 0) d.sendIn = 0;
+    const b = c.vehicle.body, vc = c.vehicle.controller;
+    const p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel();
+    conn.sendBytes(MSG.snapshot, encodeSnapshot({
+      seq: d.seq++, time: performance.now(), life: c.life, pos: [p.x, p.y, p.z], rot: [q.x, q.y, q.z, q.w], vel: [v.x, v.y, v.z], angVel: [w.x, w.y, w.z],
+      steer: c.vehicle.steer, throttle: c.vehicle.throttleOut, brake, rpm: c.vehicle.rpm,
+      wheelSpin: [0, 1, 2, 3].map((i) => vc.wheelRotation(i) ?? 0) as [number, number, number, number],
+      suspension: [0, 1, 2, 3].map((i) => vc.wheelSuspensionLength(i) ?? 0) as [number, number, number, number],
+    }));
+  }
+  d.hpIn -= realDt;
+  if (conn && d.hpIn <= 0) { d.hpIn = 1; conn.send('hp', c.healthFraction); }
+  // Derby fire wall: outside it, burn.
+  const scale = st?.arenaScale ?? 1;
+  d.burnIn -= realDt;
+  if (!c.wrecked && scale < 1 && fireWall.outside(c.root.position, scale) && d.burnIn <= 0) {
+    d.burnIn = 0.5;
+    const ev = c.fireImpact(modesConfig.fireDamagePerSecond * 0.5);
+    c.applyImpact(ev);
+    conn?.send(MSG.impact, ev);
+  }
+}
+
 // ---- Frame loop -------------------------------------------------------------------------
 const frames = new FrameStats();
-let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, seq = 0, orbit = 0, padReady = 0;
+let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, orbit = 0, padReady = 0;
 const help = $('#help');
 setTimeout(() => help.classList.add('faded'), 12000);
 
@@ -575,6 +717,7 @@ renderer.setAnimationLoop((now) => {
   const locked = st && (st.phase === 'countdown' || st.phase === 'roundEnd' || st.phase === 'results');
   // Locked = handbrake, not brake: holding the brake at a standstill engages reverse and backs the car off The Plate.
   const input: FrameInput = locked || !car || car.wrecked ? { ...raw, ...NO_INPUT, handbrake: !!locked } : raw;
+  thinkBots(st, !!locked, realDt);
   if (raw.cameraPressed) cam.cycle();
   if (raw.debugPressed) { debug = !debug; $('#debug').hidden = !debug; }
   if (raw.reset && car && !car.wrecked && !locked && roleOf(me) !== 'jugg') car.vehicle.reset(); // the Juggernaut gets no flip reset
@@ -648,56 +791,26 @@ renderer.setAnimationLoop((now) => {
   if (steps === physicsConfig.maxStepsPerFrame) acc = 0;
   if (steps) physicsMs = (performance.now() - t0) / steps;
 
-  if (car) {
-    if (car.vehicle.position[1] < map.killY && !car.wrecked) {
-      if (!respawning(st)) car.wreck('fall');
-      else { const s = spawnFor(mine?.slot ?? 0); car.vehicle.place(s.position, s.yaw); car.snapshot(); car.snapshot(); }
-    }
-    // Report our own wreck exactly once per life.
-    if (car.wrecked && wreckSentFor !== car.life) { wreckSentFor = car.life; room?.send(MSG.wrecked, { life: car.life, cause: car.wreckCause ?? 'crash' }); }
-    // Snapshots at 30 Hz.
-    sendIn -= realDt;
-    if (room && sendIn <= 0) {
-      sendIn += 1 / netConfig.snapshotHz;
-      if (sendIn < 0) sendIn = 0;
-      const b = car.vehicle.body, c = car.vehicle.controller;
-      const p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel();
-      room.sendBytes(MSG.snapshot, encodeSnapshot({
-        seq: seq++, time: performance.now(), life: car.life, pos: [p.x, p.y, p.z], rot: [q.x, q.y, q.z, q.w], vel: [v.x, v.y, v.z], angVel: [w.x, w.y, w.z],
-        steer: car.vehicle.steer, throttle: car.vehicle.throttleOut, brake: input.brake, rpm: car.vehicle.rpm,
-        wheelSpin: [0, 1, 2, 3].map((i) => c.wheelRotation(i) ?? 0) as [number, number, number, number],
-        suspension: [0, 1, 2, 3].map((i) => c.wheelSuspensionLength(i) ?? 0) as [number, number, number, number],
-      }));
-    }
-    hpIn -= realDt;
-    if (room && hpIn <= 0) { hpIn = 1; room.send('hp', car.healthFraction); }
-    // Derby fire wall: outside it, burn.
-    const scale = st?.arenaScale ?? 1;
-    burnIn -= realDt;
-    if (!car.wrecked && scale < 1 && fireWall.outside(car.root.position, scale) && burnIn <= 0) {
-      burnIn = 0.5;
-      const ev = car.fireImpact(modesConfig.fireDamagePerSecond * 0.5);
-      car.applyImpact(ev);
-      room?.send(MSG.impact, ev);
-    }
-  }
+  if (car) carDuties(car, duty, room, mine?.slot ?? 0, input.brake, st, realDt);
+  for (const b of bots.values()) if (b.car) carDuties(b.car, b.duty, b.room, st?.players.get(b.id)?.slot ?? 0, b.input.brake, st, realDt);
   fireWall.update(realDt, st?.mode === 'derby' && st.phase === 'playing' ? st.arenaScale : 1);
 
   husks = husks.filter((h) => (h.wreckAge < D.huskSeconds ? true : (h.dispose(), false)));
   const alpha = acc / dt;
   car?.update(frameDt, alpha, input.handbrake);
+  for (const b of bots.values()) b.car?.update(frameDt, alpha, b.input.handbrake);
   for (const r of remotes.values()) r.car?.update(frameDt, 1, false);
   for (const h of husks) h.update(frameDt, alpha, false);
   props.afterStep(realDt);
   mapPhys.bales.forEach((b, i) => { mapView.bales[i]!.position.copy(b.translation()); mapView.bales[i]!.quaternion.copy(b.rotation()); });
-  modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car));
+  modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car ?? bots.get(id)?.car));
   ctx.debris.update(frameDt);
   effects.update(frameDt);
 
   // Camera: own car, or spectate a living player when we're out for the round.
   const out = car?.wrecked && !respawning(st) && !mine?.alive;
-  const living = [...remotes.values()].filter((r) => r.car && !r.car.wrecked);
-  const killer = killCamTarget ? remotes.get(killCamTarget)?.car : undefined;
+  const living = [...remotes.values(), ...bots.values()].filter((r) => r.car && !r.car.wrecked);
+  const killer = killCamTarget ? remotes.get(killCamTarget)?.car ?? bots.get(killCamTarget)?.car : undefined;
   const target = out ? (living.length ? living[((spectateIndex % living.length) + living.length) % living.length]!.car! : killer ?? car) : car;
   if (target) {
     const focus = target.root;
@@ -723,7 +836,7 @@ renderer.setAnimationLoop((now) => {
   audio.update(car && !car.wrecked ? car.vehicle.rpm : 0, car?.vehicle.throttleOut ?? 0, scrape);
   // The replay buffer: every visible car's pose, ~30 times a second.
   const poses = new Map<string, ReplayPose>();
-  for (const [id, c] of [[me, car], ...[...remotes].map(([rid, r]) => [rid, r.car] as const)] as [string, Car | undefined][]) {
+  for (const [id, c] of [[me, car], ...[...remotes, ...bots].map(([rid, r]) => [rid, r.car] as const)] as [string, Car | undefined][]) {
     if (c) poses.set(id, { p: c.root.position.toArray() as [number, number, number], q: c.root.quaternion.toArray() as [number, number, number, number] });
   }
   replayBuf.push(now / 1000, poses);
@@ -801,6 +914,6 @@ function scaleWarning(st: ui.MatchView | undefined, c: Car) {
 // Dev/test hook: lets Playwright read live telemetry.
 if (import.meta.env.DEV) {
   Object.assign(window, { __smashhole: {
-    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, get props() { return props; }, get map() { return map; }, debris: ctx.debris, remotes, audio, announcer, mut, clips, replay, get results() { return results; }, effects, world, fps: () => fps,
+    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, bots, addBot, get voice() { return voice; }, get props() { return props; }, get map() { return map; }, debris: ctx.debris, remotes, audio, announcer, mut, clips, replay, get results() { return results; }, effects, world, fps: () => fps,
   } });
 }

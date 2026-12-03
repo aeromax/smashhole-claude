@@ -1,0 +1,16 @@
+{
+  "names": ["Crash Test Dummy", "Grandma Gertrude", "Sir Rams-a-Lot", "Uninsured Ulf", "Dent Vader", "Bumper Barbara", "No-Brakes Nigel", "Lil' Write-Off"],
+  "throttle": 0.85,
+  "aggression": 0.8,
+  "reactionSeconds": 0.35,
+  "steerGain": 2.2,
+  "wobble": 0.15,
+  "edgeMargin": 6,
+  "lookaheadSeconds": 0.9,
+  "stuckSpeed": 1.2,
+  "stuckSeconds": 1.5,
+  "reverseSeconds": 1.1,
+  "flippedUpY": 0.35,
+  "targetStickiness": 1.4,
+  "weakWeight": 25
+}
