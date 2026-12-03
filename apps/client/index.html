@@ -8,6 +8,12 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="loading" role="status">
+      <h1 id="loading-title">Smashhole</h1>
+      <p id="loading-tip"></p>
+      <div id="loading-bar"><div id="loading-fill"></div></div>
+      <p id="loading-step">Loading…</p>
+    </div>
     <canvas id="scene" aria-label="3D arena"></canvas>
     <div id="hud">
       <header>
@@ -37,6 +43,9 @@
       </ul>
       <pre id="debug" hidden></pre>
     </div>
+    <p id="netstate" role="alert" hidden></p>
+    <button id="settings-btn" class="ghost" aria-label="Settings" title="Settings (Esc)">⚙</button>
+    <aside id="settings" hidden></aside>
     <aside id="lobby" hidden></aside>
     <div id="scoreboard" hidden></div>
     <div id="results" hidden></div>

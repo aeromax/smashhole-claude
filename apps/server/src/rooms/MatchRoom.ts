@@ -91,8 +91,13 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     random: Math.random,
   };
 
-  onCreate() {
-    this.roomId = newRoomCode();
+  onCreate(options?: { code?: unknown }) {
+    // After a redeploy the room is gone; clients recreate it under the same code so friends land together.
+    const want = typeof options?.code === 'string' ? options.code.toUpperCase() : '';
+    if (want) {
+      if (!/^[A-Z]{4}$/.test(want) || activeCodes.has(want)) throw new Error('Room code in use');
+      this.roomId = want;
+    } else this.roomId = newRoomCode();
     activeCodes.add(this.roomId);
     Object.assign(this.state, { phase: 'lobby', mode: 'free-roam', mapId: LOBBY_MAP, round: 0, rounds: 0, timeLeft: 0, arenaScale: 1, winnerId: '', fuse: -1, filth: comedyConfig.defaultFilth, mutators: '' });
     this.mode = new FreeRoam(this.ctx);
@@ -239,6 +244,24 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     client.send(MSG.props, this.props.snapshot()); // walls already down, toppled props where they came to rest
     if (this.state.phase === 'results' && this.lastResults) client.send(MSG.results, this.lastResults);
     console.log(`[room ${this.roomId}] ${nickname} joined (${client.sessionId}), ${this.clients.length} in room`);
+  }
+
+  /** A dropped connection keeps its seat (car, score, role) for `reconnectSeconds`; onLeave runs if it doesn't come back. */
+  async onDrop(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p) return;
+    p.connected = false;
+    console.log(`[room ${this.roomId}] ${p.nickname} dropped, holding the seat for ${serverConfig.reconnectSeconds}s`);
+    try { await this.allowReconnection(client, serverConfig.reconnectSeconds); } catch { /* seat expired, or the room is shutting down: onLeave follows */ }
+  }
+
+  onReconnect(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (p) p.connected = true;
+    client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
+    client.send(MSG.props, this.props.snapshot());
+    if (this.state.phase === 'results' && this.lastResults) client.send(MSG.results, this.lastResults);
+    console.log(`[room ${this.roomId}] ${p?.nickname ?? client.sessionId} reconnected`);
   }
 
   onLeave(client: Client) {

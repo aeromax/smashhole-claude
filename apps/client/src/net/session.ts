@@ -18,10 +18,18 @@ export async function fetchServerInfo(): Promise<{ passwordRequired: boolean; vo
   } catch { return null; }
 }
 
-export async function connect(code: string | undefined, nickname: string, password: string): Promise<Room> {
+/**
+ * `recreate`: the server was just redeployed, so the room is probably gone. Join it if it's back, else make it again under
+ * the same code. Every friend's page does this at once; the server refuses a second create for a live code, so whoever
+ * loses that race joins the winner's room on the third try.
+ */
+export async function connect(code: string | undefined, nickname: string, password: string, recreate = false): Promise<Room> {
   const client = new Client(endpoint);
   const opts = { nickname, password, color: localStorage.getItem('color') ?? undefined, car: localStorage.getItem('car') ?? undefined };
-  const room = code ? await client.joinById(code, opts) : await client.create(serverConfig.roomName, opts);
+  const room = !code ? await client.create(serverConfig.roomName, opts)
+    : !recreate ? await client.joinById(code, opts)
+      : await client.joinById(code, opts).catch((e) => (/password/i.test(String(e)) ? Promise.reject(e) : client.create(serverConfig.roomName, { ...opts, code })))
+        .catch((e) => (/password/i.test(String(e)) ? Promise.reject(e) : client.joinById(code, opts)));
   if (!code) history.replaceState(null, '', `/r/${room.roomId}`);
   return room;
 }
@@ -36,4 +44,19 @@ export function fetchVoiceToken(room: Room) {
     room.send(MSG.voiceToken);
     setTimeout(() => { off(); reject(new Error('voice token timed out')); }, 10000);
   });
+}
+
+/** Poll /healthz until the server answers (after `minDownMs` of silence or `maxWaitMs`, whichever first), then resolve. */
+export async function waitForServer(opts: { everyMs?: number; graceMs?: number; onTick?: (up: boolean) => void } = {}): Promise<void> {
+  const { everyMs = 2000, graceMs = 8000, onTick } = opts;
+  const t0 = Date.now();
+  let sawDown = false;
+  for (;;) {
+    const up = await fetch(`${endpoint}/healthz`, { cache: 'no-store' }).then((r) => r.ok, () => false);
+    onTick?.(up);
+    if (!up) sawDown = true;
+    // Right after a shutdown the old process can still answer for a moment; wait to see it go down, or give it graceMs.
+    else if (sawDown || Date.now() - t0 > graceMs) return;
+    await new Promise((r) => setTimeout(r, everyMs));
+  }
 }

@@ -54,6 +54,13 @@ export class Effects {
     scene.add(this.batch);
   }
 
+  /** Live particles across every system, for the F3 overlay's budget line. */
+  particleCount() {
+    let n = 0;
+    for (const sys of this.batch.systemToBatchIndex.keys()) n += (sys as ParticleSystem).particleNum ?? 0;
+    return n;
+  }
+
   private burst(o: {
     pos: THREE.Vector3; dir?: THREE.Vector3; count: number; life: [number, number]; speed: [number, number]; size: [number, number];
     color: [number, number, number, number]; material: THREE.Material; shape: ConeEmitter | SphereEmitter; behaviors: Behavior[];

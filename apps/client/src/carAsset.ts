@@ -55,15 +55,18 @@ export async function parseCarAsset(glb: ArrayBuffer, def: CarDef) {
 }
 
 /** Every car the server offers, models loaded. The bundled box car is always there as a fallback. */
-export async function loadGarage(endpoint: string): Promise<Map<string, GarageCar>> {
+export async function loadGarage(endpoint: string, onProgress?: (done: number, total: number) => void): Promise<Map<string, GarageCar>> {
   const garage = new Map<string, GarageCar>(Object.values(cars).map((def) => [def.id, { def }]));
   try {
     const list = await (await fetch(`${endpoint}/api/cars`)).json() as { def: unknown; v: number }[];
+    let done = 0;
+    onProgress?.(0, list.length);
     await Promise.all(list.map(async ({ def: raw, v }) => {
       try {
         const def = CarDefSchema.parse(raw);
         garage.set(def.id, { def, asset: def.model ? await loadCarAsset(`${endpoint}/content/cars/${def.id}/${def.model}?v=${v}`, def) : undefined });
       } catch (e) { console.warn('Skipping a car that failed to load', e); }
+      onProgress?.(++done, list.length);
     }));
   } catch (e) { console.warn('Car manifest unavailable; only the placeholder car', e); }
   return garage;

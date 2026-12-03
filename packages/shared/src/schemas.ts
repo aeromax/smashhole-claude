@@ -101,8 +101,15 @@ export const GraphicsConfigSchema = z.object({
   order: z.array(z.enum(['low', 'medium', 'high', 'ultra'])),
   default: z.enum(['low', 'medium', 'high', 'ultra']),
   benchmarkSeconds: positive,
+  /** Frames in the first seconds of a benchmark step are shader compiles and uploads; they don't count. */
+  warmupSeconds: z.number().min(0),
   targetFps: positive,
   cameraClearance: positive,
+  /** The spec's performance budgets (reference PC, 8 players, High preset). The F3 overlay flags any that are broken. */
+  budgets: z.object({
+    minFps: positive, minLowFps: positive, maxPhysicsMs: positive, maxDrawCalls: positive, maxBodies: positive,
+    maxParticles: positive, maxUpKBs: positive, maxDownKBs: positive,
+  }),
 });
 export type GraphicsConfig = z.infer<typeof GraphicsConfigSchema>;
 export type QualityName = GraphicsConfig['default'];

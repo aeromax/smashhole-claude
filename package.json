@@ -19,6 +19,7 @@
     "maps:build": "node scripts/build-maps.ts",
     "props:build": "node scripts/build-props.ts",
     "fracture": "node tools/fracture/index.ts",
+    "soak": "node apps/server/src/soak/run.ts",
     "perf:destruction": "node scripts/perf-destruction.mjs"
   },
   "devDependencies": {

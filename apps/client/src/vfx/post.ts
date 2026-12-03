@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { graphicsConfig, type QualityName } from '@smashhole/shared';
+import { AutoQuality } from '../quality.ts';
+import { loadSettings, saveAutoQuality, savedAutoQuality } from '../settings.ts';
 
 /**
  * Post chain from the spec: N8AO -> ACES tone mapping -> bloom -> SMAA. Bloom runs after tone mapping so the
@@ -10,10 +12,15 @@ import { graphicsConfig, type QualityName } from '@smashhole/shared';
 export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight) {
   renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens in the chain
   let composer: EffectComposer | undefined;
-  // ?quality=low|medium|high|ultra pins a preset and skips the auto-benchmark.
+  // Preset order of precedence: ?quality=... (tests, bug reports) > the player's choice in Settings > what the first-launch
+  // benchmark settled on > the benchmark itself, which runs once and is remembered.
   const forced = new URLSearchParams(location.search).get('quality') as QualityName | null;
   const pinned = !!forced && graphicsConfig.order.includes(forced);
-  let quality: QualityName = pinned ? forced : graphicsConfig.default;
+  const chosen = loadSettings().quality;
+  const remembered = savedAutoQuality();
+  let quality: QualityName = pinned ? forced : chosen !== 'auto' ? chosen : remembered ?? graphicsConfig.default;
+  const startBench = () => new AutoQuality(graphicsConfig.default, graphicsConfig.order, graphicsConfig.benchmarkSeconds, graphicsConfig.targetFps, graphicsConfig.warmupSeconds);
+  let bench: AutoQuality | undefined = !pinned && chosen === 'auto' && !remembered ? startBench() : undefined;
 
   function build(q: QualityName) {
     const p = graphicsConfig.presets[q];
@@ -42,20 +49,21 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   }
   build(quality);
 
-  // Auto-benchmark: step the preset down while the first seconds run under target.
-  let benchT = 0, frames = 0, settled = pinned;
   return {
     get quality() { return quality; },
+    get benchmarking() { return !!bench; },
     setSize(w: number, h: number) { composer!.setSize(w, h); },
+    /** Settings menu: a preset, or 'auto' to forget the benchmark's result and run it again. */
+    choose(q: 'auto' | QualityName) {
+      saveAutoQuality(undefined);
+      if (q === 'auto') { bench = startBench(); build(graphicsConfig.default); } else { bench = undefined; build(q); }
+    },
     render(dt: number, realDt: number) {
       composer!.render(dt);
-      if (settled) return;
-      benchT += realDt; frames++;
-      if (benchT < graphicsConfig.benchmarkSeconds) return;
-      const fps = frames / benchT;
-      const idx = graphicsConfig.order.indexOf(quality);
-      if (fps < graphicsConfig.targetFps && idx > 0) { build(graphicsConfig.order[idx - 1]!); benchT = 0; frames = 0; }
-      else settled = true;
+      if (!bench) return;
+      const next = bench.frame(realDt, document.hidden);
+      if (next) build(next);
+      if (bench.settled) { saveAutoQuality(bench.quality); bench = undefined; }
     },
   };
 }
