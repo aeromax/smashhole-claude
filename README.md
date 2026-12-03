@@ -24,7 +24,7 @@ Voice needs a LiveKit Cloud project: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `L
 
 ## Maps and destructible props
 
-Suburbia and Stunt Quarry are generated: edit `scripts/build-maps.ts` and run `pnpm maps:build` (or hand-edit `content/maps/*/map.json`). Prop types, dollar values, break thresholds and blast radii live in `content/config/props.json`.
+New maps are built in Blender: see [docs/MAPS.md](docs/MAPS.md) (`pnpm map:import <id>`). Suburbia and Stunt Quarry are generated: edit `scripts/build-maps.ts` and run `pnpm maps:build` (or hand-edit `content/maps/*/map.json`). Prop types, dollar values, break thresholds and blast radii live in `content/config/props.json`.
 
 Breakables ship prefractured: `content/props/<model>/intact.glb` plus `pieces.glb`. `pnpm props:build` rebuilds the blockout ones; for your own model run `pnpm fracture <intact.glb> <pieces.glb> --pieces 24`. The tool cuts each mesh's bounding box into Voronoi cells, so it suits box-like props; for organic shapes use Blender's Cell Fracture and export one node per piece. `pnpm perf:destruction` (with `pnpm dev` running) measures fps with the 300-body budget full.
 

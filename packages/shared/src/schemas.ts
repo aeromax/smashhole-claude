@@ -331,7 +331,9 @@ export const MapDefSchema = z.object({
   /** Flat open maps (Suburbia, Stunt Quarry): a square ground plane this wide. */
   ground: z.object({ size: positive, color: z.string() }).optional(),
   /** Static blockout geometry: houses, roads, the loop, half-pipe, quarry walls. rot is XYZ Euler radians. */
-  blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true) })).default([]),
+  blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true), visible: z.boolean().default(true) })).default([]),
+  /** Static triangle-mesh colliders in world space (flat x,y,z list + triangle indices), baked from a Blender map by scripts/import-map.ts. */
+  trimeshes: z.array(z.object({ vertices: z.array(z.number()), indices: z.array(z.number().int().min(0)) })).default([]),
   props: z.array(PropPlacementSchema).default([]),
   /** Taxi from Hell: where passengers wait and where they want to go. */
   taxi: z.object({ pickups: z.array(vec3).min(2), dropoffs: z.array(vec3).min(2) }).optional(),

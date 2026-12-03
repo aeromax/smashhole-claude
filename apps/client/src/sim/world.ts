@@ -26,6 +26,9 @@ export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   for (const b of map.blocks) {
     if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(0.8), ground);
   }
+  for (const t of map.trimeshes) {
+    world.createCollider(R.ColliderDesc.trimesh(new Float32Array(t.vertices), new Uint32Array(t.indices), R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.8), ground);
+  }
   for (const b of map.arena ? arenaBoxes(map) : []) {
     world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4), ground);
   }
