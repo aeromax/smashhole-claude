@@ -1,0 +1,316 @@
+{
+  "round_start": [
+    {
+      "text": "Gentlemen, start your terrible decisions.",
+      "rating": "mild"
+    },
+    {
+      "text": "Ladies and gentlemen, the Idiot Rally begins.",
+      "rating": "mild"
+    },
+    {
+      "text": "Engines on. Brains off.",
+      "rating": "crude"
+    },
+    {
+      "text": "Let's fuck some cars up.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Round starts now. Insurance does not cover this.",
+      "rating": "mild"
+    }
+  ],
+  "first_blood": [
+    {
+      "text": "First blood! Somebody's mother is crying.",
+      "rating": "mild"
+    },
+    {
+      "text": "And we have our first idiot down.",
+      "rating": "crude"
+    },
+    {
+      "text": "First wreck! Someone's already regretting their life choices.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Well, that was fast.",
+      "rating": "mild"
+    }
+  ],
+  "wreck": [
+    {
+      "text": "Another one for the scrapyard.",
+      "rating": "mild"
+    },
+    {
+      "text": "That's gonna leave a mark. On the planet.",
+      "rating": "crude"
+    },
+    {
+      "text": "Beautiful. Absolutely fucking beautiful.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Total loss. Next!",
+      "rating": "mild"
+    },
+    {
+      "text": "Wrecked, and with style. Barely.",
+      "rating": "crude"
+    }
+  ],
+  "double_wreck": [
+    {
+      "text": "Double wreck! Two for the price of one!",
+      "rating": "mild"
+    },
+    {
+      "text": "Two down, a bunch of insurance forms to go.",
+      "rating": "crude"
+    },
+    {
+      "text": "Double kill! Dirty, dirty bastards.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Wreck hat-trick incoming. That's two. We rounded up.",
+      "rating": "mild"
+    }
+  ],
+  "flag_taken": [
+    {
+      "text": "The flag has been taken. Everybody hates you now.",
+      "rating": "mild"
+    },
+    {
+      "text": "Flag's up. Get the bastard.",
+      "rating": "crude"
+    },
+    {
+      "text": "Someone grabbed the flag. Ram their ass.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Flag taken! Run, coward, run!",
+      "rating": "mild"
+    }
+  ],
+  "flag_stolen": [
+    {
+      "text": "Flag stolen! Rude.",
+      "rating": "mild"
+    },
+    {
+      "text": "Stolen right out of their sweaty hands.",
+      "rating": "crude"
+    },
+    {
+      "text": "That flag got fucking mugged.",
+      "rating": "filthy"
+    },
+    {
+      "text": "And the flag changes hands. Ownership is a social construct.",
+      "rating": "mild"
+    }
+  ],
+  "bomb_passed": [
+    {
+      "text": "The bomb has been passed. Hot potato, indeed.",
+      "rating": "mild"
+    },
+    {
+      "text": "Congratulations, you've got the bomb. Enjoy.",
+      "rating": "crude"
+    },
+    {
+      "text": "Bomb passed! Shove it up their tailpipe!",
+      "rating": "filthy"
+    },
+    {
+      "text": "Pass it on! It's the polite thing to do.",
+      "rating": "mild"
+    }
+  ],
+  "bomb_boom": [
+    {
+      "text": "Boom. That's one less driver.",
+      "rating": "mild"
+    },
+    {
+      "text": "And that's what we call a bad day at work.",
+      "rating": "crude"
+    },
+    {
+      "text": "Exploded like a gas-station burrito!",
+      "rating": "filthy"
+    },
+    {
+      "text": "Kaboom! The potato was, in fact, hot.",
+      "rating": "mild"
+    }
+  ],
+  "big_air": [
+    {
+      "text": "Look at that air! It won't last.",
+      "rating": "mild"
+    },
+    {
+      "text": "Big air! The landing, though, is going to hurt.",
+      "rating": "crude"
+    },
+    {
+      "text": "Fucking airborne! Gravity's gonna want a word.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Flying! Briefly, and badly.",
+      "rating": "mild"
+    }
+  ],
+  "rollover": [
+    {
+      "text": "Rollover! The roof is now the floor.",
+      "rating": "mild"
+    },
+    {
+      "text": "Somebody's rolling like a drunk turtle.",
+      "rating": "crude"
+    },
+    {
+      "text": "Flipped like a pancake on a shit-stained griddle.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Roll, roll, roll your car, gently down the stream. Or not gently.",
+      "rating": "mild"
+    }
+  ],
+  "suicide": [
+    {
+      "text": "They did that to themselves.",
+      "rating": "mild"
+    },
+    {
+      "text": "Vehicular suicide. Again.",
+      "rating": "crude"
+    },
+    {
+      "text": "Fucked themselves, no help needed.",
+      "rating": "filthy"
+    },
+    {
+      "text": "The wall won again. The wall always wins.",
+      "rating": "mild"
+    }
+  ],
+  "taxi_eject": [
+    {
+      "text": "The passenger has left the vehicle. Violently.",
+      "rating": "mild"
+    },
+    {
+      "text": "Passenger ejected! One star.",
+      "rating": "crude"
+    },
+    {
+      "text": "The passenger got fucking launched!",
+      "rating": "filthy"
+    },
+    {
+      "text": "That's a one-star review right there.",
+      "rating": "mild"
+    }
+  ],
+  "infected": [
+    {
+      "text": "Another one infected. It's spreading.",
+      "rating": "mild"
+    },
+    {
+      "text": "Infection! Somebody sneezed on a fender.",
+      "rating": "crude"
+    },
+    {
+      "text": "Car herpes is going around, folks.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Patient zero is doing great work.",
+      "rating": "mild"
+    }
+  ],
+  "last_survivor": [
+    {
+      "text": "One driver left. The pressure is on.",
+      "rating": "mild"
+    },
+    {
+      "text": "Last one standing. Don't screw it up.",
+      "rating": "crude"
+    },
+    {
+      "text": "Last survivor! Don't fuck it up now.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Final driver! Everyone else is watching you.",
+      "rating": "mild"
+    }
+  ],
+  "round_end": [
+    {
+      "text": "And that's the round.",
+      "rating": "mild"
+    },
+    {
+      "text": "Round over. Count your pieces.",
+      "rating": "crude"
+    },
+    {
+      "text": "Round's over. Pick up your fucking parts.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Time! Hand in your bumpers.",
+      "rating": "mild"
+    }
+  ],
+  "winner": [
+    {
+      "text": "You win! Try not to let it go to your head.",
+      "rating": "mild"
+    },
+    {
+      "text": "Winner! A shitty, shitty winner.",
+      "rating": "crude"
+    },
+    {
+      "text": "You win, you magnificent bastard.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Victory is yours. Insurance, sadly, is not.",
+      "rating": "mild"
+    }
+  ],
+  "loser": [
+    {
+      "text": "Better luck next time.",
+      "rating": "mild"
+    },
+    {
+      "text": "You lost. Painfully.",
+      "rating": "crude"
+    },
+    {
+      "text": "You lost. Fuck right off.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Participation trophy is in the mail.",
+      "rating": "mild"
+    }
+  ]
+}

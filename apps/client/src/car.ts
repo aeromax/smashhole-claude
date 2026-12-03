@@ -3,6 +3,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { damageConfig as D, physicsConfig, type CarDef, type ImpactEvent, type Vec3 } from '@smashhole/shared';
 import { bodyWrecked, damagePart, deform, enginePower, engineVisual, type DamageEvent, type PartState } from '@smashhole/damage';
 import { Vehicle } from './sim/vehicle.ts';
+import { scaleCarDef } from './sim/scale.ts';
 import type { Rapier } from './sim/world.ts';
 import { buildCarView, crackGlass, type CarView, type PartView } from './render/carView.ts';
 import type { Effects, Emitter } from './vfx/effects.ts';
@@ -28,6 +29,8 @@ export class Car {
   readonly remote: boolean;
   /** Length relative to a 4.6 m car, for the camera. */
   readonly size: number;
+  /** Tiny Cars: physics at this fraction of the model; the view is scaled to match, damage stays in model units. */
+  readonly scale: number;
   /** Remote cars: latest interpolated pose, drives wheels and the kinematic body. */
   remotePose?: Pose;
   wreckCause: 'crash' | 'fire' | 'engine' | 'fall' | 'bomb' | null = null;
@@ -47,13 +50,14 @@ export class Car {
   private time = 0;
   private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; light: THREE.PointLight };
 
-  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset } = {}) {
+  constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset; scale?: number; restitution?: number } = {}) {
+    this.scale = opts.scale ?? 1;
     this.ctx = ctx;
     this.def = def;
     this.id = opts.id ?? 'local';
     this.life = opts.life ?? 0;
     this.remote = opts.remote ?? false;
-    this.vehicle = new Vehicle(ctx.R, ctx.world, def, physicsConfig, spawn);
+    this.vehicle = new Vehicle(ctx.R, ctx.world, scaleCarDef(def, this.scale), physicsConfig, spawn);
     // Remote cars are kinematic here: they push us, we can't push them (their owner decides).
     if (this.remote) this.vehicle.body.setBodyType(ctx.R.RigidBodyType.KinematicPositionBased, true);
     const body = this.vehicle.body;
@@ -61,7 +65,9 @@ export class Car {
       body.collider(i).setActiveEvents(ctx.R.ActiveEvents.CONTACT_FORCE_EVENTS);
       body.collider(i).setContactForceEventThreshold(D.scrape.minImpulse * physicsConfig.fixedHz);
     }
+    if (opts.restitution !== undefined) for (let i = 0; i < body.numColliders(); i++) body.collider(i).setRestitution(opts.restitution);
     this.view = buildCarView(def, opts.color, opts.asset);
+    this.view.root.scale.setScalar(this.scale);
     ctx.scene.add(this.view.root);
 
     for (const p of def.parts) {
@@ -108,7 +114,7 @@ export class Car {
     const body = this.vehicle.body;
     const pos = v3([body.translation().x, body.translation().y, body.translation().z]);
     const inv = new THREE.Quaternion().copy(body.rotation()).invert();
-    const local = worldPoint.clone().sub(pos).applyQuaternion(inv);
+    const local = worldPoint.clone().sub(pos).applyQuaternion(inv).divideScalar(this.scale);
     const inward = pos.clone().sub(worldPoint).normalize();
     const dir = worldForceDir.clone().normalize();
     if (dir.dot(inward) < 0) dir.negate();
@@ -181,7 +187,7 @@ export class Car {
     if (!this.remote && bodyWrecked([...this.states.values()], D.wreckBodyAverage)) this.wreck(ev.magnitude === 0 ? 'fire' : 'crash');
   }
 
-  localToWorld(p: Vec3 | number[]) { return v3(p as Vec3).applyQuaternion(this.curr.q).add(this.curr.p); }
+  localToWorld(p: Vec3 | number[]) { return v3(p as Vec3).multiplyScalar(this.scale).applyQuaternion(this.curr.q).add(this.curr.p); }
 
   private onDamageEvent(e: DamageEvent) {
     const fx = this.ctx.effects;
@@ -302,7 +308,7 @@ export class Car {
       const st = this.states.get(w.part)!;
       const bent = 1 - st.health / st.maxHealth;
       const rp = this.remotePose;
-      pivot.position.set(w.position[0], w.position[1] - (rp ? rp.suspension[i] ?? 0 : c.wheelSuspensionLength(i) ?? 0), w.position[2]);
+      pivot.position.set(w.position[0], w.position[1] - (rp ? (rp.suspension[i] ?? 0) : (c.wheelSuspensionLength(i) ?? 0)) / this.scale, w.position[2]);
       pivot.rotation.y = rp ? (w.steer ? rp.steer : 0) : c.wheelSteering(i) ?? 0;
       camber.rotation.z = Math.sign(w.position[0]) * bent * 0.35;
       spin.rotation.x = rp ? rp.wheelSpin[i] ?? 0 : c.wheelRotation(i) ?? 0;

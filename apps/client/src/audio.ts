@@ -15,7 +15,8 @@ export class GameAudio {
   private oscs: OscillatorNode[] = [];
   private filter!: BiquadFilterNode;
   private engineGain!: GainNode;
-  private hornGain!: GainNode;
+  private readonly clips = new Map<string, AudioBuffer>();
+  private announcerSrc?: AudioBufferSourceNode;
   private scrapeGain!: GainNode;
 
   get state() { return this.ctx?.state ?? 'not started'; }
@@ -59,17 +60,6 @@ export class GameAudio {
       osc.connect(g).connect(this.filter);
       osc.start();
       this.oscs.push(osc);
-    }
-
-    this.hornGain = ctx.createGain();
-    this.hornGain.gain.value = 0;
-    this.hornGain.connect(this.bus.sfx);
-    for (const f of [370, 466]) {
-      const o = ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      o.connect(this.hornGain);
-      o.start();
     }
 
     // Scrape: looping band-passed noise, gain driven by contact.
@@ -165,6 +155,105 @@ export class GameAudio {
     thump.start(t); thump.stop(t + 1);
   }
 
+  /** A tone with an attack/release envelope, optionally gliding; the building block of every horn. */
+  private tone(out: AudioNode, type: OscillatorType, from: number, to: number, start: number, dur: number, gain: number) {
+    const ctx = this.ctx!, t = ctx.currentTime + start;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    if (to !== from) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
+    g.gain.setValueAtTime(gain, t + Math.max(0.02, dur - 0.05));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(out);
+    o.start(t); o.stop(t + dur + 0.02);
+    return o;
+  }
+
+  /**
+   * Horns and the soundboard, all synthesized: the car's own horn (`default`), `clown`, `cucaracha`, `trombone`, `fart`.
+   * `pos` puts it in the world (other players' horns); without it, it plays flat (your own).
+   */
+  horn(kind: string, pos?: P) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const out = pos ? this.at(pos) : this.bus.sfx;
+    const T = (type: OscillatorType, f: number, t: number, d: number, g = 0.22, to = f) => this.tone(out, type, f, to, t, d, g);
+    if (kind === 'clown') {
+      T('square', 520, 0, 0.16, 0.2, 760); T('square', 520, 0.2, 0.16, 0.2, 760); T('triangle', 260, 0, 0.16, 0.2, 380); T('triangle', 260, 0.2, 0.16, 0.2, 380);
+    } else if (kind === 'cucaracha') {
+      // La Cucaracha: C C C F A, F F E E D D C
+      const notes: [number, number][] = [[262, 0.1], [262, 0.1], [262, 0.1], [349, 0.3], [440, 0.45], [349, 0.3], [349, 0.1], [330, 0.1], [330, 0.1], [294, 0.1], [294, 0.1], [262, 0.5]];
+      let t = 0;
+      for (const [f, d] of notes) { T('sawtooth', f, t, d * 0.9, 0.16); T('square', f * 2, t, d * 0.9, 0.04); t += d + 0.03; }
+    } else if (kind === 'trombone') {
+      // Sad trombone: four falling notes, the last one a long slide down.
+      [[233, 0.4], [220, 0.4], [208, 0.4]].forEach(([f, d], i) => T('sawtooth', f!, i * 0.45, d!, 0.2));
+      const o = T('sawtooth', 196, 1.35, 1.2, 0.22, 150);
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      lfo.frequency.value = 6; lg.gain.value = 5;
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(ctx.currentTime + 1.35); lfo.stop(ctx.currentTime + 2.6);
+    } else if (kind === 'fart') {
+      const d = rand(0.55, 0.9), t = ctx.currentTime;
+      const o = ctx.createOscillator(), g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(rand(90, 120), t);
+      o.frequency.exponentialRampToValueAtTime(rand(38, 55), t + d);
+      lfo.frequency.value = rand(24, 38); lg.gain.value = 18;
+      lfo.connect(lg).connect(o.frequency);
+      g.gain.setValueAtTime(0.35, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(out);
+      o.start(t); lfo.start(t); o.stop(t + d); lfo.stop(t + d);
+      this.noiseHit(out, 'bandpass', 220, 2, 0.35, d);
+    } else {
+      T('square', 370, 0, 0.5, 0.12); T('square', 466, 0, 0.5, 0.12);
+    }
+  }
+
+  /** A short stinger before a spoken line, so cues read as the announcer even when the browser has no voice. */
+  stinger() {
+    if (!this.ctx) return;
+    const out = this.bus.announcer;
+    this.tone(out, 'triangle', 660, 660, 0, 0.09, 0.18);
+    this.tone(out, 'triangle', 880, 880, 0.1, 0.14, 0.18);
+  }
+
+  /** Fetch (once) and play a recorded announcer clip on the Announcer bus. Resolves false if it couldn't be played. */
+  async playClip(url: string): Promise<boolean> {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    try {
+      let buf = this.clips.get(url);
+      if (!buf) { buf = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer()); this.clips.set(url, buf); }
+      this.stopAnnouncer();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.bus.announcer);
+      src.start();
+      this.announcerSrc = src;
+      return true;
+    } catch { return false; }
+  }
+
+  /** Cut off whatever the announcer is saying (a priority cue interrupts). */
+  stopAnnouncer() {
+    try { this.announcerSrc?.stop(); } catch { /* already finished */ }
+    this.announcerSrc = undefined;
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  }
+
+  /** Read a caption out with the browser's own voice when there is no recorded clip. Volume follows the Announcer bus. */
+  speak(text: string) {
+    if (typeof speechSynthesis === 'undefined' || localStorage.getItem('announcerVoice') === 'off') return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.pitch = 0.6; u.rate = 1.08;
+    u.volume = Math.min(1, cfg.master * (this.bus?.announcer.gain.value ?? 1));
+    speechSynthesis.speak(u);
+  }
+
   /** Fuse beep, quicker as the fuse burns. */
   beep(pos: P) {
     if (!this.ctx) return;
@@ -199,7 +288,7 @@ export class GameAudio {
     return out;
   }
 
-  update(rpm: number, throttle: number, horn: boolean, scrape: number) {
+  update(rpm: number, throttle: number, scrape: number) {
     const ctx = this.ctx;
     if (!ctx) return;
     const t = ctx.currentTime, k = cfg.engine.smoothing;
@@ -208,7 +297,6 @@ export class GameAudio {
     const load = cfg.engine.idleLoad + (1 - cfg.engine.idleLoad) * throttle;
     this.filter.frequency.setTargetAtTime(cfg.engine.cutoffBase + cfg.engine.cutoffLoad * load * (rpm / 7000), t, k);
     this.engineGain.gain.setTargetAtTime(rpm > 0 ? 0.45 + 0.55 * load : 0, t, k);
-    this.hornGain.gain.setTargetAtTime(horn ? 0.12 : 0, t, 0.01);
     this.scrapeGain.gain.setTargetAtTime(Math.min(0.5, scrape), t, 0.05);
   }
 }

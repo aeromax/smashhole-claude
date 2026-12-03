@@ -18,10 +18,16 @@ import suburbiaJson from '../../../content/maps/suburbia/map.json' with { type: 
 import stuntQuarryJson from '../../../content/maps/stunt-quarry/map.json' with { type: 'json' };
 import propsJson from '../../../content/config/props.json' with { type: 'json' };
 import claimsJson from '../../../content/packs/claims.json' with { type: 'json' };
+import announcerJson from '../../../content/packs/announcer.json' with { type: 'json' };
+import awardsJson from '../../../content/packs/awards.json' with { type: 'json' };
+import jokesJson from '../../../content/packs/jokes.json' with { type: 'json' };
+import comedyJson from '../../../content/config/comedy.json' with { type: 'json' };
+import mutatorsJson from '../../../content/config/mutators.json' with { type: 'json' };
+import junkyardJson from '../../../content/maps/junkyard/map.json' with { type: 'json' };
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -39,6 +45,8 @@ export const modesConfig = parseConfig('modes.json', ModesConfigSchema, modesJso
 export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);
 export const voiceConfig = parseConfig('voice.json', VoiceConfigSchema, voiceJson);
 export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJson);
+export const comedyConfig = parseConfig('comedy.json', ComedyConfigSchema, comedyJson);
+export const mutatorsConfig = parseConfig('mutators.json', MutatorsConfigSchema, mutatorsJson);
 export const propsConfig = parseConfig('props.json', PropsConfigSchema, propsJson);
 
 /** The garage's default pick; published cars come from the server's /api/cars manifest. */
@@ -50,6 +58,7 @@ export const maps: Record<string, MapDef> = {
   'the-plate': parseConfig('maps/the-plate/map.json', MapDefSchema, thePlateJson),
   suburbia: parseConfig('maps/suburbia/map.json', MapDefSchema, suburbiaJson),
   'stunt-quarry': parseConfig('maps/stunt-quarry/map.json', MapDefSchema, stuntQuarryJson),
+  junkyard: parseConfig('maps/junkyard/map.json', MapDefSchema, junkyardJson),
 };
 /** The lobby map, and the map each mode plays on (first map that lists it). */
 export const LOBBY_MAP = 'the-pit';
@@ -60,4 +69,7 @@ export const packs = {
   killfeed: parseConfig('packs/killfeed.json', KillfeedPackSchema, killfeedJson),
   taunts: parseConfig('packs/taunts.json', TauntsPackSchema, tauntsJson),
   claims: parseConfig('packs/claims.json', ClaimsPackSchema, claimsJson),
+  announcer: parseConfig('packs/announcer.json', AnnouncerPackSchema, announcerJson),
+  awards: parseConfig('packs/awards.json', AwardsPackSchema, awardsJson),
+  jokes: parseConfig('packs/jokes.json', JokesPackSchema, jokesJson),
 };

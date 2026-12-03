@@ -1,0 +1,156 @@
+{
+  "tips": [
+    {
+      "text": "Tip: Brakes are for people with something to live for.",
+      "rating": "mild"
+    },
+    {
+      "text": "Tip: The fire wall is hot. That is its entire personality.",
+      "rating": "mild"
+    },
+    {
+      "text": "Tip: If you can't see the exit, ram something. It's what you'd do anyway.",
+      "rating": "crude"
+    },
+    {
+      "text": "Tip: Insurance Fraud is a game mode, not a life plan.",
+      "rating": "mild"
+    },
+    {
+      "text": "Tip: Horns don't make you faster, but they do make you a prick.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Tip: Hold R when stuck. Don't hold it for emotional reasons.",
+      "rating": "mild"
+    },
+    {
+      "text": "Tip: A Juggernaut is only scary until it meets a wall.",
+      "rating": "crude"
+    },
+    {
+      "text": "Tip: Fuel tanks explode. We cannot stress this enough.",
+      "rating": "mild"
+    },
+    {
+      "text": "Tip: Everyone who tells you size doesn't matter has never driven a garbage truck at a shitbox.",
+      "rating": "filthy"
+    },
+    {
+      "text": "Tip: The passenger is not a seat belt.",
+      "rating": "mild"
+    }
+  ],
+  "billItems": [
+    {
+      "text": "Steering wheel replacement, emotionally",
+      "rating": "mild",
+      "weight": 800
+    },
+    {
+      "text": "Windshield, one (1), shattered",
+      "rating": "mild",
+      "weight": 1500
+    },
+    {
+      "text": "Dignity, partial",
+      "rating": "mild",
+      "weight": 2400
+    },
+    {
+      "text": "Air freshener, pine, vintage",
+      "rating": "mild",
+      "weight": 90
+    },
+    {
+      "text": "Neck brace, decorative",
+      "rating": "mild",
+      "weight": 600
+    },
+    {
+      "text": "Replacement bumper, aftermarket and sad",
+      "rating": "mild",
+      "weight": 1900
+    },
+    {
+      "text": "Wiper blades, both",
+      "rating": "mild",
+      "weight": 120
+    },
+    {
+      "text": "Therapy for the car",
+      "rating": "mild",
+      "weight": 3000
+    },
+    {
+      "text": "Cup holder, structural",
+      "rating": "mild",
+      "weight": 250
+    },
+    {
+      "text": "Insurance deductible, you absolute disaster",
+      "rating": "mild",
+      "weight": 5000
+    },
+    {
+      "text": "Emotional damage to passenger",
+      "rating": "crude",
+      "weight": 4000
+    },
+    {
+      "text": "Pre-existing dent, now a new dent",
+      "rating": "crude",
+      "weight": 700
+    },
+    {
+      "text": "Whiplash, both directions",
+      "rating": "crude",
+      "weight": 2200
+    },
+    {
+      "text": "Seat cushion soiled during impact",
+      "rating": "crude",
+      "weight": 350
+    },
+    {
+      "text": "Groin injury, self-diagnosed",
+      "rating": "crude",
+      "weight": 1300
+    },
+    {
+      "text": "Hood, last seen heading for the horizon",
+      "rating": "crude",
+      "weight": 1700
+    },
+    {
+      "text": "Steering wheel removed from rectum",
+      "rating": "filthy",
+      "weight": 1200
+    },
+    {
+      "text": "Pants, ruined beyond the usual",
+      "rating": "filthy",
+      "weight": 450
+    },
+    {
+      "text": "Glovebox contents (do not ask)",
+      "rating": "filthy",
+      "weight": 9000
+    },
+    {
+      "text": "Hemorrhoid flare-up, impact-related",
+      "rating": "filthy",
+      "weight": 1100
+    },
+    {
+      "text": "Colonoscopy for the exhaust pipe",
+      "rating": "filthy",
+      "weight": 2750
+    },
+    {
+      "text": "Lube, industrial, for the fender",
+      "rating": "filthy",
+      "weight": 900
+    }
+  ]
+}

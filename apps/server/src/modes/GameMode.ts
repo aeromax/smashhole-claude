@@ -32,7 +32,7 @@ export interface ModeContext {
   /** Seconds since the room started; used for credit windows. */
   now(): number;
   /** Last player to hit each victim, with the time. */
-  lastHit: Map<string, { attacker: string; at: number }>;
+  lastHit: Map<string, { attacker: string; at: number; impulse?: number }>;
   /** Latest position/velocity from each car's snapshots. */
   cars: Map<string, CarTrack>;
   /** Server-decided wreck (Hot Potato detonation): same path as a client's wreck report. */

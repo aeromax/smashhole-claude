@@ -1,0 +1,164 @@
+{
+  "awards": [
+    {
+      "id": "sued",
+      "name": "Most Likely To Be Sued",
+      "stat": "biggestHit",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Biggest single hit of the match. Lawyers have been notified.",
+      "unit": "$"
+    },
+    {
+      "id": "victim",
+      "name": "Professional Victim",
+      "stat": "dmgTaken",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Absorbed more damage than anyone. Thank you for your service.",
+      "unit": "$"
+    },
+    {
+      "id": "participation",
+      "name": "Participation Trophy",
+      "stat": "score",
+      "pick": "min",
+      "min": 0,
+      "rating": "mild",
+      "blurb": "Lowest score. You showed up, which is something.",
+      "unit": ""
+    },
+    {
+      "id": "water",
+      "name": "Couldn't Hit Water From A Boat",
+      "stat": "dmgDealt",
+      "pick": "min",
+      "min": 0,
+      "rating": "crude",
+      "blurb": "Dealt the least damage. Were you even steering?",
+      "unit": "$"
+    },
+    {
+      "id": "uninsurable",
+      "name": "Uninsurable",
+      "stat": "deaths",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Died the most. Your premiums are now a mortgage.",
+      "unit": ""
+    },
+    {
+      "id": "menace",
+      "name": "Public Menace",
+      "stat": "wrecks",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Wrecked the most cars. The neighbourhood is less safe.",
+      "unit": ""
+    },
+    {
+      "id": "suicide",
+      "name": "Self-Service Funeral",
+      "stat": "suicides",
+      "pick": "max",
+      "min": 1,
+      "rating": "crude",
+      "blurb": "Most self-inflicted wrecks. Nobody helped you. Nobody had to.",
+      "unit": ""
+    },
+    {
+      "id": "air",
+      "name": "Mildly Airworthy",
+      "stat": "longestAir",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Longest airtime. The landing was not discussed.",
+      "unit": "s"
+    },
+    {
+      "id": "turtle",
+      "name": "Turtle Enthusiast",
+      "stat": "flips",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Most flips. The roof is a lifestyle.",
+      "unit": ""
+    },
+    {
+      "id": "shedding",
+      "name": "Shedding Like A Labrador",
+      "stat": "partsLost",
+      "pick": "max",
+      "min": 1,
+      "rating": "mild",
+      "blurb": "Lost the most parts. Somebody should follow you with a bucket.",
+      "unit": ""
+    },
+    {
+      "id": "bbq",
+      "name": "Barbecue Champion",
+      "stat": "fireSeconds",
+      "pick": "max",
+      "min": 1,
+      "rating": "crude",
+      "blurb": "Spent the most time on fire. Smells like victory. And burning.",
+      "unit": "s"
+    },
+    {
+      "id": "horn",
+      "name": "A Horn Is Not A Personality",
+      "stat": "horns",
+      "pick": "max",
+      "min": 3,
+      "rating": "crude",
+      "blurb": "Most horn presses. We heard you. Everyone heard you.",
+      "unit": ""
+    },
+    {
+      "id": "reverse",
+      "name": "Reverse Is A Lifestyle",
+      "stat": "reverseMeters",
+      "pick": "max",
+      "min": 20,
+      "rating": "mild",
+      "blurb": "Furthest driven backwards. Where are you going? Not forward.",
+      "unit": "m"
+    },
+    {
+      "id": "prick",
+      "name": "Certified Prick Behind The Wheel",
+      "stat": "wrecks",
+      "pick": "max",
+      "min": 2,
+      "rating": "filthy",
+      "blurb": "Wrecked multiple cars and enjoyed it. You prick.",
+      "unit": ""
+    },
+    {
+      "id": "fuckup",
+      "name": "Walking Fucking Disaster",
+      "stat": "deaths",
+      "pick": "max",
+      "min": 2,
+      "rating": "filthy",
+      "blurb": "Died more than anyone. Absolutely fucking hopeless.",
+      "unit": ""
+    },
+    {
+      "id": "spared",
+      "name": "Teflon Dumbass",
+      "stat": "dmgTaken",
+      "pick": "min",
+      "min": 0,
+      "rating": "mild",
+      "blurb": "Took the least damage. Hiding is a strategy.",
+      "unit": ""
+    }
+  ]
+}

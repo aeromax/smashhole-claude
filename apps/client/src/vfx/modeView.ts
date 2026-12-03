@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Role } from '@smashhole/shared';
+import { modesConfig, type Role } from '@smashhole/shared';
 import type { Car } from '../car.ts';
 import type { GameAudio } from '../audio.ts';
 import type { MatchView } from '../ui.ts';
@@ -49,6 +49,12 @@ function bombMesh() {
   return { group: g, spark, light };
 }
 
+function beam(color: number) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 60, 12, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.visible = false;
+  return m;
+}
+
 /** Flag, bomb, role markers and paint for the current mode, driven only by synced room state. */
 export class ModeView {
   private readonly scene: THREE.Scene;
@@ -61,6 +67,11 @@ export class ModeView {
   private readonly trailPts: THREE.Vector3[] = [];
   private t = 0;
   private beepIn = 0;
+  /** Taxi from Hell: a beam over the waiting passenger and a ring + beam at the drop-off. */
+  private readonly pickupBeam = beam(0xffd23a);
+  private readonly dropBeam = beam(0x32e66b);
+  private readonly dropRing = new THREE.Mesh(new THREE.RingGeometry(modesConfig.taxi.dropRadius - 0.6, modesConfig.taxi.dropRadius, 48), new THREE.MeshBasicMaterial({ color: 0x32e66b, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+  private waiting?: THREE.Sprite;
 
   constructor(scene: THREE.Scene, audio: GameAudio) {
     this.scene = scene;
@@ -68,7 +79,8 @@ export class ModeView {
     const trailGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 3), 3));
     this.trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
     this.trail.frustumCulled = false;
-    scene.add(this.flag.group, this.bomb.group, this.trail);
+    this.dropRing.rotation.x = -Math.PI / 2;
+    scene.add(this.flag.group, this.bomb.group, this.trail, this.pickupBeam, this.dropBeam, this.dropRing);
   }
 
   update(dt: number, st: MatchView | undefined, carOf: (id: string) => Car | undefined) {
@@ -113,6 +125,20 @@ export class ModeView {
       }
     }
 
+    // Taxi from Hell: passenger on the corner, drop-off ring once somebody's aboard.
+    const taxi = playing && st.mode === 'taxi';
+    this.pickupBeam.visible = taxi && st.objOnGround;
+    this.pickupBeam.position.set(st?.objX ?? 0, 30, st?.objZ ?? 0);
+    this.dropBeam.visible = this.dropRing.visible = taxi && st.dropOn;
+    this.dropBeam.position.set(st?.dropX ?? 0, 30, st?.dropZ ?? 0);
+    this.dropRing.position.set(st?.dropX ?? 0, 0.2, st?.dropZ ?? 0);
+    this.dropRing.scale.setScalar(1 + Math.sin(this.t * 4) * 0.05);
+    if (taxi && st.objOnGround) {
+      this.waiting ??= iconSprite('🧍');
+      if (!this.waiting.parent) this.scene.add(this.waiting);
+      this.waiting.position.set(st.objX, 2.2 + Math.sin(this.t * 3) * 0.2, st.objZ);
+    } else this.waiting?.removeFromParent();
+
     // Per-player markers and role paint.
     const seen = new Set<string>();
     for (const [id, p] of st?.players ?? []) {
@@ -125,7 +151,7 @@ export class ModeView {
         car.view.paint.emissiveIntensity = look?.glow ?? 0;
         this.painted.set(car, role);
       }
-      const icon = ICON[role];
+      const icon = playing && st.mode === 'taxi' && role === 'carrier' ? '🧍' : ICON[role];
       if (!car || car.wrecked || !icon) continue;
       seen.add(id);
       let m = this.icons.get(id);

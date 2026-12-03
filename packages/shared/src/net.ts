@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Vec3 } from './schemas.ts';
+import { MUTATOR_IDS, RatingSchema, type Cue, type Vec3 } from './schemas.ts';
 
 // Wire protocol shared by client and server. See SPEC "Netcode and sync rules".
 
@@ -17,6 +17,9 @@ export const MSG = {
   propOwn: 'po',      // client -> server: ownership requests; server -> all: { idx, owner, pose? }
   propState: 'ps',    // binary, prop owner -> server -> others, 15 Hz while awake
   propBreak: 'pb',    // client -> server: I broke/set off this prop; server -> all: it broke (first report wins)
+  stat: 'stat',       // client -> server: stats only the driver can see (airtime, flips, parts lost, fire, horns, reverse)
+  fx: 'fx',           // client -> server -> others: horn, rocket flame, oil puddle (cosmetic, relayed with the sender's id)
+  results: 'results', // server -> all: awards, Repair Bills and the best wreck, once when the match ends
 } as const;
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]).refine((v) => v.every(Number.isFinite));
@@ -33,7 +36,7 @@ export const ImpactEventSchema = z.object({
   attackerId: z.string().max(32).nullable(),
 });
 
-export const MODES = ['free-roam', 'derby', 'ctf', 'hot-potato', 'sumo', 'juggernaut', 'infection', 'wreck-the-world', 'insurance-fraud'] as const;
+export const MODES = ['free-roam', 'derby', 'ctf', 'hot-potato', 'sumo', 'juggernaut', 'infection', 'wreck-the-world', 'insurance-fraud', 'taxi'] as const;
 export type ModeId = (typeof MODES)[number];
 /** Per-player role in the current mode. */
 export type Role = '' | 'carrier' | 'bomb' | 'jugg' | 'infected';
@@ -41,7 +44,25 @@ export type Role = '' | 'carrier' | 'bomb' | 'jugg' | 'infected';
 export const WreckedSchema = z.object({ life: z.number().int().min(0), cause: z.enum(['crash', 'fire', 'engine', 'fall', 'bomb']) });
 export const HitClaimSchema = z.object({ targetId: z.string().max(32), impulse: z.number().min(0).max(1e7), time: z.number() });
 export const SetupSchema = z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(), car: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), ready: z.boolean().optional() });
-export const HostSchema = z.object({ action: z.enum(['start', 'stop', 'map']), mode: z.enum(MODES).optional(), map: z.string().max(40).optional() });
+export const HostSchema = z.object({
+  action: z.enum(['start', 'stop', 'map', 'filth', 'mutators', 'again']),
+  mode: z.enum(MODES).optional(), map: z.string().max(40).optional(),
+  filth: RatingSchema.optional(),
+  /** `mutators`: the full list to switch on, or `random` for the spec's "Random 2". */
+  mutators: z.array(z.enum(MUTATOR_IDS)).max(MUTATOR_IDS.length).optional(), random: z.boolean().optional(),
+});
+/** Stats the server can't see from impacts. Every number is a delta since the last report, clamped by comedy.json. */
+export const StatSchema = z.object({
+  air: z.number().min(0).max(120).optional(), flips: z.number().int().min(0).max(20).optional(), parts: z.number().int().min(0).max(40).optional(),
+  fire: z.number().min(0).max(60).optional(), reverse: z.number().min(0).max(2000).optional(),
+});
+export const FxSchema = z.discriminatedUnion('k', [
+  z.object({ k: z.literal('horn'), v: z.number().int().min(0).max(4) }),
+  z.object({ k: z.literal('boost'), on: z.boolean() }),
+  z.object({ k: z.literal('oil'), x: z.number().finite(), z: z.number().finite() }),
+]);
+export type FxMsg = z.infer<typeof FxSchema> & { id: string };
+export type StatMsg = z.infer<typeof StatSchema>;
 export const PropOwnSchema = z.array(z.number().int().min(0).max(65535)).max(64);
 export const PropBreakSchema = z.object({ idx: z.number().int().min(0).max(65535), dir: vec3 });
 
@@ -52,17 +73,35 @@ export type HitClaim = z.infer<typeof HitClaimSchema>;
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'results';
 
 export type GameEvent =
-  | { type: 'wreck'; victim: string; attacker: string | null; cause: WreckedMsg['cause'] }
+  /** `impulse` is the last hit's size, `seq` numbers the match's wrecks so clients can match the best-wreck clip. */
+  | { type: 'wreck'; victim: string; attacker: string | null; cause: WreckedMsg['cause']; impulse?: number; seq?: number }
   | { type: 'roundStart'; round: number }
   | { type: 'roundEnd'; winner: string | null; round: number; text?: string }
   /** Flag, bomb, infection and Juggernaut hand-overs. `from` is the previous holder (or the victim), `to` the new one. */
-  | { type: 'transfer'; what: 'flagGrab' | 'flagSteal' | 'flagDrop' | 'bombPass' | 'infect' | 'jugg'; from: string | null; to: string | null }
+  | { type: 'transfer'; what: 'flagGrab' | 'flagSteal' | 'flagDrop' | 'bombPass' | 'infect' | 'jugg' | 'pickup' | 'eject'; from: string | null; to: string | null }
   | { type: 'crumble'; ringsLeft: number }
   /** Wreck the World payout: `amount` dollars already multiplied by the combo `mult`. */
   | { type: 'bill'; by: string; amount: number; mult: number }
   /** Insurance Fraud: `victim` got paid `amount` for a hit from `attacker`. */
   | { type: 'claim'; victim: string; attacker: string; amount: number }
-  | { type: 'strike'; by: string; amount: number };
+  | { type: 'strike'; by: string; amount: number }
+  /** Taxi from Hell: `by` delivered the passenger for `amount` dollars (fare plus speed bonus). */
+  | { type: 'fare'; by: string; amount: number }
+  /** The kill feed line, written by the server so every screen reads the same joke at the player's filth level. */
+  | { type: 'feed'; text: string }
+  /** An announcer cue. `text` is the caption (and what speech synthesis says when no clip exists); `who` limits who hears it. */
+  | { type: 'cue'; cue: Cue; text: string; who?: string[] }
+  /** Car Roulette swapped everyone's car. */
+  | { type: 'swap' };
+
+export interface BillLine { text: string; amount: number }
+export interface ResultsMsg {
+  awards: { id: string; name: string; blurb: string; winner: string; nickname: string; color: string; value: number; unit: string }[];
+  bills: { id: string; nickname: string; color: string; lines: BillLine[]; total: number }[];
+  /** The match's biggest wreck: the client plays the clip it recorded for `seq`. */
+  best: { seq: number; victim: string; attacker: string | null; victimName: string; attackerName: string; impulse: number; text: string } | null;
+}
+
 
 /** Prop state snapshot (full, to one client). Poses are [x,y,z, qx,qy,qz,qw]. */
 export interface PropsSnapshot { mapId: string; broken: number[]; owners: Record<number, string>; poses: Record<number, number[]> }

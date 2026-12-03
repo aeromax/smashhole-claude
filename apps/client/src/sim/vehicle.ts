@@ -37,6 +37,9 @@ export class Vehicle {
   massScale = 1;
   torqueScale = 1;
   speedScale = 1;
+  /** Moon Gravity doubles air control; oil takes grip away (0 = ice). */
+  airScale = 1;
+  gripScale = 1;
   readonly lostWheels = new Set<number>();
   private stuckTime = 0;
   private cooldown = 0;
@@ -157,7 +160,7 @@ export class Vehicle {
       c.setWheelSteering(i, w.steer ? this.steer : 0);
       const rear = !w.steer;
       c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
-      c.setWheelFrictionSlip(i, input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip);
+      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale);
     });
     c.updateVehicle(dt);
 
@@ -181,8 +184,8 @@ export class Vehicle {
       this.body.applyImpulse(xyz(up.map((v) => -v * a.downforce * absSpeed * absSpeed * dt) as Vec3), true);
     } else if (grounded === 0) {
       // Air control: pitch with throttle/brake, yaw with steering.
-      const pitch = (input.throttle - input.brake) * a.airControl;
-      const yaw = -input.steer * a.airControl * 0.8;
+      const pitch = (input.throttle - input.brake) * a.airControl * this.airScale;
+      const yaw = -input.steer * a.airControl * this.airScale * 0.8;
       const t = rotate(q, [pitch, yaw, 0]);
       this.body.applyTorqueImpulse(xyz(t.map((v) => v * m * dt) as Vec3), true);
     }

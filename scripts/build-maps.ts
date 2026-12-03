@@ -1,4 +1,4 @@
-// Generates content/maps/{suburbia,stunt-quarry}/map.json: blockout geometry plus every placed prop.
+// Generates content/maps/{suburbia,stunt-quarry,junkyard}/map.json: blockout geometry plus every placed prop.
 // Run: node scripts/build-maps.ts. Edit the layout here, or hand-edit the JSON it writes.
 import { writeFileSync } from 'node:fs';
 
@@ -84,6 +84,11 @@ function write(file: string, map: Record<string, unknown>) {
     modes: ['wreck-the-world', 'free-roam', 'taxi'],
     ground: { size: 440, color: '#56703a' }, killY: -20,
     spawns: ringSpawns(16), blocks, props,
+    // Fares wait on the roads and want to go to the far side of town.
+    taxi: {
+      pickups: [v(-60, 0, 0), v(60, 0, 0), v(0, 0, -60), v(0, 0, 60), v(-150, 0, 120), v(150, 0, -120), v(-120, 0, -60), v(120, 0, 150)],
+      dropoffs: [v(-170, 0, 0), v(170, 0, 0), v(0, 0, -170), v(0, 0, 170), v(-120, 0, 120), v(120, 0, -120), v(-60, 0, -120), v(60, 0, 120)],
+    },
   });
 }
 
@@ -149,5 +154,65 @@ function write(file: string, map: Record<string, unknown>) {
       { type: 'catapult', position: [30, 0, -10], yaw: 0 },
       { type: 'catapult', position: [-10, 0, 40], yaw: 3.1416 },
     ],
+  });
+}
+
+// ---- Junkyard: 300 x 300 m of car stacks, a wrecking-ball crane, a crusher and ramps made of other ramps ----
+{
+  const blocks: Block[] = [], props: Prop[] = [];
+  const rust = ['#7d4b32', '#5b6770', '#8a7a3a', '#4b5b48', '#6e3b3b', '#9a9488'];
+  const hash = (a: number, b: number) => Math.abs(Math.round(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453)) % 1000;
+  // Fence of stacked wrecks around the yard.
+  for (const [x, z, hx, hz] of [[0, -155, 156, 3], [0, 155, 156, 3], [-155, 0, 3, 156], [155, 0, 3, 156]] as const) blocks.push({ center: v(x, 4, z), half: v(hx, 4, hz), color: '#5a4a3c' });
+
+  // Car stacks: 2-4 flattened wrecks high, in rows with gaps, leaving the middle open for flags and spawns.
+  for (const z of [-120, -80, 80, 120]) {
+    for (let x = -130; x <= 130; x += 20) {
+      if (Math.abs(x) < 16 || (z === 80 && x < -60 && x > -120)) continue; // the middle lane, and the crusher's yard
+      const h = hash(x, z), n = 2 + (h % 3);
+      for (let i = 0; i < n; i++) blocks.push({ center: v(x + ((h >> 2) % 3) - 1, 0.7 + i * 1.35, z), half: v(2.2, 0.65, 1.05), rot: v(0, ((h % 7) - 3) * 0.05 + (i % 2) * 0.1, 0), color: rust[(h + i) % rust.length]! });
+    }
+  }
+  // Scrap piles: slopes you can drive up.
+  for (const [x, z, yaw] of [[-100, -30, 0.5], [100, 30, 3.6], [-30, 100, 1.6], [40, -100, -1.2], [120, -60, 2.2], [-120, 40, -0.4]] as const) {
+    blocks.push({ center: v(x, 1.2, z), half: v(6, 0.3, 9), rot: v(0.25, yaw, 0), color: '#6b5d4d' });
+    blocks.push({ center: v(x, 0.5, z), half: v(5, 0.5, 6), rot: v(0, yaw, 0), color: '#55493d' });
+  }
+  // Crusher yard: a frame around the press.
+  for (const [dx, dz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) blocks.push({ center: v(-90 + dx, 4, 80 + dz), half: v(0.8, 4, 0.8), color: '#c9a227' });
+  blocks.push({ center: v(-90, 8.4, 80), half: v(9.5, 0.6, 9.5), color: '#c9a227' });
+  // Crane: a tower, a boom and the chain's pivot at its tip.
+  blocks.push({ center: v(70, 14, 0), half: v(1.4, 14, 1.4), color: '#d9a21b' });
+  blocks.push({ center: v(50, 28.5, 0), half: v(21, 0.9, 1), color: '#d9a21b' });
+  blocks.push({ center: v(70, 1, 0), half: v(5, 1, 5), color: '#4a4a4a' });
+  // Open ground for the middle: a few tire stacks, crates, barrels and explosive barrels to wreck.
+  for (let i = 0; i < 8; i++) props.push({ type: 'tires', position: v(-40, i * 0.46, -30) }, { type: 'tires', position: v(-38.6, i * 0.46, -30) });
+  for (let i = 0; i < 9; i++) props.push({ type: 'crate', position: v(30 + (i % 3) * 1.25, Math.floor(i / 3) * 1.21, -40) });
+  for (let i = 0; i < 6; i++) props.push({ type: 'barrel', position: v(-20 + (i % 3) * 1.1, 0, 40 + Math.floor(i / 3) * 1.1) });
+  for (const [px, pz] of [[-60, -60], [60, 60], [20, 60]] as const) {
+    for (let layer = 0; layer < 3; layer++) for (let i = 0; i < 3 - layer; i++) props.push({ type: 'explosiveBarrel', position: v(px + (i - (2 - layer) / 2) * 0.95, layer * 1.21, pz) });
+  }
+  for (let i = 0; i < 6; i++) props.push({ type: 'pallet', position: v(-10 + (i % 3) * 1.6, 0, -50 + Math.floor(i / 3) * 1.4) });
+
+  write('content/maps/junkyard/map.json', {
+    id: 'junkyard', name: 'Junkyard', blurb: 'Every car you have ever hated, stacked. A crane with opinions.',
+    modes: ['free-roam', 'ctf', 'juggernaut', 'infection', 'taxi'],
+    ground: { size: 320, color: '#6e6554' }, killY: -20,
+    spawns: ringSpawns(22),
+    ramps: [
+      { position: [-60, 0, -20], yaw: 1.5708, width: 8, length: 14, height: 3 },
+      { position: [60, 0, -50], yaw: -1.5708, width: 8, length: 14, height: 3 },
+      { position: [0, 0, 60], yaw: 3.1416, width: 8, length: 16, height: 4 },
+      { position: [-20, 0, -90], yaw: 0, width: 8, length: 12, height: 2.5 },
+    ],
+    blocks, props,
+    movers: [
+      { kind: 'pendulum', pivot: v(30, 27.6, 0), length: 24.8, radius: 2.4, amplitudeDeg: 50, periodSeconds: 6, phase: 0, axis: 'z' },
+      { kind: 'press', center: v(-90, 0.9, 80), half: v(5.5, 0.9, 5.5), rise: 6, periodSeconds: 5, phase: 0 },
+    ],
+    taxi: {
+      pickups: [v(-100, 0, 0), v(100, 0, 0), v(0, 0, -100), v(-40, 0, 60), v(40, 0, -60), v(-110, 0, -100), v(110, 0, 100), v(0, 0, 140)],
+      dropoffs: [v(-140, 0, -20), v(140, 0, 20), v(30, 0, 100), v(-30, 0, -140), v(-110, 0, 100), v(110, 0, -100), v(0, 0, 20), v(60, 0, -20)],
+    },
   });
 }
