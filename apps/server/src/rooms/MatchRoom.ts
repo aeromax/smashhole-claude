@@ -230,6 +230,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
 
   onJoin(client: Client, options?: { nickname?: string; color?: string; car?: string; bot?: string }) {
     // A computer driver is a second connection from the host's page, which simulates its car (physics lives on clients).
+    // ponytail: the host's id is public state, so anyone can join claiming to be its bot. That only gets them a 'bot' tag,
+    // no snapshot relays and removal when the host leaves: no powers a plain join lacks. A host-issued one-time token if bots ever get any.
     const bot = typeof options?.bot === 'string' ? options.bot : '';
     if (bot && (bot !== this.state.hostId || !this.clients.some((c) => c.sessionId === bot))) throw new Error('Only the host can add bots');
     const used = new Set([...this.state.players.values()].map((p) => p.slot));
