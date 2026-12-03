@@ -1,12 +1,26 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { netConfig, serverConfig } from '@smashhole/shared';
+import { CUES, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 import { voiceEnv } from './voice.ts';
 import { carModelPath, isAdmin, listCars, publishCar } from './cars.ts';
+
+const announcerDir = fileURLToPath(new URL('../../../content/packs/announcer', import.meta.url));
+const CLIP = /^[\w. -]+\.(ogg|mp3|wav)$/i;
+/** Announcer clips by cue, read from disk on every request so a dropped-in file shows up without a restart. */
+export function announcerClips(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!existsSync(announcerDir)) return out;
+  for (const cue of CUES) {
+    const dir = `${announcerDir}/${cue}`;
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => CLIP.test(f)).sort() : [];
+    if (files.length) out[cue] = files.map((f) => `/content/packs/announcer/${cue}/${encodeURIComponent(f)}`);
+  }
+  return out;
+}
 
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
@@ -21,9 +35,16 @@ export function createServer() {
       app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
       app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD), voice: Boolean(voiceEnv()) }); });
       app.get('/api/cars', (_req, res) => { res.json(listCars()); });
+      app.get('/api/announcer', (_req, res) => { res.json(announcerClips()); });
+      app.get('/content/packs/announcer/:cue/:file', (req, res) => {
+        const cue = (CUES as readonly string[]).find((c) => c === req.params.cue);
+        const file = req.params.file;
+        if (!cue || !CLIP.test(file) || !existsSync(`${announcerDir}/${cue}/${file}`)) { res.sendStatus(404); return; }
+        res.sendFile(`${announcerDir}/${cue}/${file}`, { dotfiles: 'allow' });
+      });
       app.get('/content/cars/:id/car.glb', (req, res) => {
         const file = carModelPath(req.params.id);
-        if (file) res.sendFile(file, { maxAge: '1y' }); else res.sendStatus(404);
+        if (file) res.sendFile(file, { maxAge: '1y', dotfiles: 'allow' }); else res.sendStatus(404);
       });
       // Car Prep admin API (Authorization: Bearer <ADMIN_PASSWORD>), checked before any body is read. Wrong passwords
       // are slowed down and share one global budget: past 20 in 10 minutes, admin answers 429 without checking until

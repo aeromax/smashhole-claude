@@ -11,11 +11,12 @@ import { Juggernaut } from './Juggernaut.ts';
 import { Infection } from './Infection.ts';
 import { WreckTheWorld } from './WreckTheWorld.ts';
 import { InsuranceFraud } from './InsuranceFraud.ts';
+import { TaxiFromHell } from './TaxiFromHell.ts';
 import { damageConfig } from '@smashhole/shared';
 
 function ctx(n: number, rolls: number[] = []) {
   const state = new MatchState();
-  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '' }));
+  for (let i = 0; i < n; i++) state.players.set(`p${i}`, new Player({ nickname: `p${i}`, color: '#000000', car: 'sedan', slot: i, connected: true, alive: true, life: 0, health: 1, score: 0, wrecks: 0, deaths: 0, ready: false, role: '', keep: 1, swaps: 0 }));
   let t = 0;
   const events: GameEvent[] = [];
   let mode: GameMode | undefined;
@@ -291,5 +292,77 @@ describe('InsuranceFraud', () => {
     expect(state.players.get('p0')!.score).toBe(full + Math.round(10000 * F.dollarsPerImpulse * F.ownFaultScale));
     m.onDamage('p1', 'p1', impulse);
     expect(state.players.get('p1')!.score).toBe(0);
+  });
+});
+
+describe('Taxi from Hell (3 players)', () => {
+  const fixed = (st: MatchState) => { st.mapId = 'suburbia'; };
+  it('picks up, delivers for a fare, and a hard hit throws the passenger off where it lies', () => {
+    const { c, state, use, advance, car, events, wreck } = ctx(3, [0, 0, 0, 0, 0, 0, 0, 0]);
+    fixed(state);
+    const m = use(new TaxiFromHell(c));
+    const at = [state.objX, 1, state.objZ] as [number, number, number];
+    expect(state.objOnGround).toBe(true);
+    car('p0', at);
+    advance(modesConfig.taxi.dropLockSeconds - 0.5);
+    expect(state.holderId).toBe(''); // lock after a fresh spawn
+    advance(1);
+    expect(state.holderId).toBe('p0');
+    expect(state.players.get('p0')!.role).toBe('carrier');
+    expect(state.dropOn).toBe(true);
+    expect(Math.hypot(state.dropX - at[0], state.dropZ - at[2])).toBeGreaterThanOrEqual(modesConfig.taxi.minDropDistance);
+
+    // A bump below the threshold keeps them on; above it, the passenger lands where the cab was.
+    car('p0', [at[0] + 20, 1, at[2]]);
+    advance(0.1);
+    m.onEvent({ type: 'contact', a: 'p1', b: 'p0', impulse: modesConfig.taxi.passengerEjectImpulse - 1 });
+    expect(state.holderId).toBe('p0');
+    m.onEvent({ type: 'contact', a: 'p1', b: 'p0', impulse: modesConfig.taxi.passengerEjectImpulse + 1 });
+    expect(state.holderId).toBe('');
+    expect([state.objX, state.objZ]).toEqual([at[0] + 20, at[2]]);
+    expect(state.dropOn).toBe(false);
+    // Anyone can grab them where they land, after the lock.
+    car('p1', [at[0] + 20, 1, at[2]]);
+    advance(0.5);
+    expect(state.holderId).toBe('');
+    advance(modesConfig.taxi.dropLockSeconds);
+    expect(state.holderId).toBe('p1');
+
+    // Drive to the drop-off: fare paid, one point, a new passenger waiting somewhere else.
+    car('p1', [state.dropX, 1, state.dropZ]);
+    advance(0.1);
+    expect(state.players.get('p1')!.score).toBe(modesConfig.taxi.fareScore);
+    expect(state.holderId).toBe('');
+    const fare = events.find((e) => e.type === 'fare');
+    expect(fare).toMatchObject({ type: 'fare', by: 'p1' });
+    const amount = fare?.type === 'fare' ? fare.amount : 0;
+    expect(amount).toBeGreaterThan(modesConfig.taxi.fare);
+    expect(amount).toBeLessThanOrEqual(modesConfig.taxi.fare + modesConfig.taxi.speedBonusMax);
+
+    // Wrecking the carrier also drops the passenger. The round ends on the clock; most fares wins.
+    advance(modesConfig.taxi.dropLockSeconds + 0.1);
+    car('p2', [state.objX, 1, state.objZ]);
+    advance(0.1);
+    expect(state.holderId).toBe('p2');
+    car('p2', [10, 1, 10]);
+    advance(0.1);
+    wreck('p2', 'p0');
+    expect(state.holderId).toBe('');
+    expect([state.objX, state.objZ]).toEqual([10, 10]);
+    advance(modesConfig.taxi.roundSeconds);
+    expect(m.isRoundOver()).toBe(true);
+    expect(m.getResults().winner).toBe('p1');
+  });
+
+  it('a late bonus shrinks to nothing, and the fare is still paid', () => {
+    const { c, state, use, advance, car, events } = ctx(2, [0, 0, 0, 0]);
+    fixed(state);
+    use(new TaxiFromHell(c));
+    car('p0', [state.objX, 1, state.objZ]);
+    advance(modesConfig.taxi.dropLockSeconds + 0.1);
+    advance(modesConfig.taxi.speedBonusSeconds + 5);
+    car('p0', [state.dropX, 1, state.dropZ]);
+    advance(0.1);
+    expect(events.find((e) => e.type === 'fare')).toMatchObject({ amount: modesConfig.taxi.fare });
   });
 });

@@ -1,17 +1,17 @@
-import { MODES, maps, modesConfig, names, pickLine, type Line, type ModeId } from '@smashhole/shared';
+import { MODES, MUTATOR_IDS, maps, modesConfig, mutatorsConfig, names, pickLine, type Line, type ModeId, type MutatorId, type Rating, type ResultsMsg } from '@smashhole/shared';
 
 // Plain-DOM screens. Every player-supplied string goes through esc().
 
-export interface PlayerView { nickname: string; color: string; car: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string }
+export interface PlayerView { nickname: string; color: string; car: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string; keep: number; swaps: number }
 export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string;
-  mapId: string; holderId: string; objOnGround: boolean; objX: number; objZ: number; immune: number; fuse: number; ringsLeft: number; objTimer: number }
+  mapId: string; holderId: string; objOnGround: boolean; objX: number; objZ: number; immune: number; fuse: number; ringsLeft: number; objTimer: number; dropOn: boolean; dropX: number; dropZ: number; filth: string; mutators: string }
 
 export const PALETTE = ['#c8321e', '#1e6fc8', '#f2b705', '#2a9d3c', '#8e3ccb', '#f06b1d', '#e3e3e3', '#1b1b1b'];
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 function setHtml(el: HTMLElement, html: string) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const modeName = (m: string) => (modesConfig as unknown as Record<string, { name: string } | undefined>)[m]?.name ?? m;
-const SCORE_LABEL: Partial<Record<string, string>> = { ctf: 'Seconds', sumo: 'Rounds won', 'wreck-the-world': 'Damage', 'insurance-fraud': 'Claims' };
+const SCORE_LABEL: Partial<Record<string, string>> = { ctf: 'Seconds', sumo: 'Rounds won', 'wreck-the-world': 'Damage', 'insurance-fraud': 'Claims', taxi: 'Fares' };
 const MONEY_MODES = new Set(['wreck-the-world', 'insurance-fraud']);
 export const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const scoreText = (st: MatchView, n: number) => (MONEY_MODES.has(st.mode) ? dollars(n) : String(n));
@@ -43,7 +43,7 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   });
 }
 
-export interface LobbyHandlers { color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface LobbyHandlers { filth(r: Rating): void; mutators(ids: MutatorId[]): void; randomMutators(): void; again(): void; color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
 export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
 const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
 const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
@@ -76,7 +76,13 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
     ${host ? `<h3>Host</h3><div class="row"><select data-act="map" aria-label="Map">${Object.values(maps).filter((m) => m.modes.includes('free-roam')).map((m) => `<option value="${esc(m.id)}"${m.id === st.mapId ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
       <div class="row"><select data-act="mode" aria-label="Game mode">${MODES.filter((m) => m !== 'free-roam').map((m) => `<option value="${m}">${esc(modeName(m))}</option>`).join('')}</select>
-      <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}`;
+      <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}
+    <h3>Filth level</h3>
+    ${host ? `<select data-act="filth" aria-label="Filth level">${(['mild', 'crude', 'filthy'] as const).map((r) => `<option value="${r}"${st.filth === r ? ' selected' : ''}>${r}</option>`).join('')}</select>`
+      : `<p style="margin:0;opacity:.7">${esc(st.filth)}</p>`}
+    <h3>Mutators</h3>
+    <div class="mutators" role="group" aria-label="Mutators">${MUTATOR_IDS.map((id) => `<label title="${esc(mutatorsConfig.mutators[id].blurb)}"><input type="checkbox" data-mut="${id}"${st.mutators.split(',').includes(id) ? ' checked' : ''}${host ? '' : ' disabled'} /> ${esc(mutatorsConfig.mutators[id].name)}</label>`).join('')}</div>
+    ${host ? '<button class="ghost" data-act="random-mutators">Random 2</button>' : ''}`;
   // Called every frame: only touch the DOM when something changed, so buttons stay put for hover, focus and clicks.
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   const meter = el.querySelector<HTMLMeterElement>('#miclevel');
@@ -85,6 +91,8 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     const t = e.target as HTMLSelectElement;
     if (t.dataset.act === 'car') { h.car(t.value); t.blur(); }
     if (t.dataset.act === 'map') { h.map(t.value); t.blur(); }
+    if (t.dataset.act === 'filth') { h.filth(t.value as Rating); t.blur(); }
+    if (t.dataset.mut) { h.mutators([...el.querySelectorAll<HTMLInputElement>('input[data-mut]:checked')].map((i) => i.dataset.mut as MutatorId)); t.blur(); }
   };
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
@@ -94,6 +102,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     else if (t.dataset.mic) h.micMode(t.dataset.mic as 'open' | 'ptt');
     else if (t.dataset.act === 'mictest') h.micTest(!v?.testing);
     else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
+    else if (t.dataset.act === 'random-mutators') h.randomMutators();
     else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select[data-act=mode]').value as ModeId);
     else if (t.dataset.act === 'copy') {
       void navigator.clipboard?.writeText(link);
@@ -114,6 +123,7 @@ function objective(st: MatchView, me: string) {
     case 'juggernaut': { const j = [...st.players.entries()].find(([, p]) => p.role === 'jugg'); return j ? `👑 ${nick(j[0])} is the Juggernaut` : ''; }
     case 'wreck-the-world': return `Damage bill: <b>${dollars(st.players.get(me)?.score ?? 0)}</b>`;
     case 'insurance-fraud': return `Claims paid: <b>${dollars(st.players.get(me)?.score ?? 0)}</b> · get hit!`;
+    case 'taxi': return st.holderId ? (st.holderId === me ? '🚕 Deliver your fare to the green ring' : `🚕 ${nick(st.holderId)} has a fare`) : '🚕 Passenger waiting on the map';
     case 'infection': { const n = playing.filter((p) => p.role !== 'infected').length; return `☣️ ${n} survivor${n === 1 ? '' : 's'} left`; }
     default: return `${playing.length} alive`;
   }
@@ -155,13 +165,21 @@ function table(st: MatchView, me: string, v?: VoiceView) {
       ${voiceIcon(v, id)} ${muteBtn(v, id, me)}</td><td class="n">${scoreText(st, p.score)}</td><td class="n">${p.wrecks}</td><td class="n">${p.deaths}</td></tr>`).join('')}</tbody></table>`;
 }
 
-export function renderResults(st: MatchView, me: string) {
+export function renderResults(st: MatchView, me: string, res?: ResultsMsg, again?: () => void) {
   const el = $('#results');
   el.hidden = st.phase !== 'results';
   if (el.hidden) return;
   const [winId, win] = sorted(st)[0] ?? [];
+  const mine = res?.bills.find((b) => b.id === me);
+  const bills = res ? [...(mine ? [mine] : []), ...res.bills.filter((b) => b.id !== me)] : [];
+  // Static between score changes, so the replay canvas survives the per-frame call; the countdown is a separate node.
   setHtml(el, `<h2>${win ? `${esc(win.nickname)} wins the ${esc(names.mainEvent)}` : 'Results'}</h2>${table(st, me)}
-    <p style="opacity:.7;margin:12px 0 0">Back to the lobby in ${Math.ceil(st.timeLeft)}s${winId === me ? ' — try not to let it go to your head' : ''}.</p>`);
+    ${res?.awards.length ? `<h3>Awards</h3><ul class="awards">${res.awards.map((a) => `<li><span class="dot" style="background:${esc(a.color)}"></span><b>${esc(a.name)}</b> · ${esc(a.nickname)} <small>(${esc(String(a.value))} ${esc(a.unit)})</small><br><i>${esc(a.blurb)}</i></li>`).join('')}</ul>` : ''}
+    ${bills.length ? `<h3>Repair bills</h3><div class="bills">${bills.map((b) => `<div class="bill ${b.id === me ? 'me' : ''}"><h4>${esc(b.nickname)}</h4><ul>${b.lines.map((l) => `<li><span>${esc(l.text)}</span><span>${dollars(l.amount)}</span></li>`).join('')}</ul><p><b>Total</b> <b>${dollars(b.total)}</b></p></div>`).join('')}</div>` : ''}
+    ${res?.best ? `<h3>Best wreck</h3><p style="margin:0 0 6px">${esc(res.best.text)}</p><canvas id="replay" width="480" height="270" aria-label="Replay of the best wreck"></canvas>` : ''}
+    <p class="back" style="opacity:.7;margin:12px 0 0"><span id="results-clock"></span>${winId === me ? ' — try not to let it go to your head' : ''} ${st.hostId === me ? '<button data-act="again" class="ghost mini">Play again</button>' : ''}</p>`);
+  $('#results-clock').textContent = `Back to the lobby in ${Math.ceil(st.timeLeft)}s`;
+  el.onclick = (e) => { if ((e.target as HTMLElement).closest('button')?.dataset.act === 'again') again?.(); };
 }
 
 export function renderScoreboard(st: MatchView, me: string, open: boolean, v?: VoiceView, onMute?: (id: string) => void) {
@@ -205,4 +223,14 @@ export function claimForm(amount: number, attacker: string, pack: { items: Line[
   el.hidden = false;
   clearTimeout(claimTimer);
   claimTimer = window.setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+let captionTimer = 0;
+/** The announcer's caption, bottom centre; always shown, so cues work with the sound off. */
+export function caption(text: string) {
+  const el = $('#caption');
+  el.textContent = text;
+  el.hidden = !text;
+  clearTimeout(captionTimer);
+  if (text) captionTimer = window.setTimeout(() => { el.hidden = true; }, 3500);
 }

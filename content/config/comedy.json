@@ -1,0 +1,24 @@
+{
+  "defaultFilth": "filthy",
+  "doubleWreckSeconds": 3,
+  "bigAirSeconds": 2,
+  "rolloverCooldownSeconds": 6,
+  "killfeed": { "heavyImpulse": 25000, "hugeImpulse": 50000 },
+  "announcer": {
+    "minGapSeconds": 4,
+    "priority": ["round_end", "winner", "loser", "bomb_boom", "last_survivor", "taxi_eject", "infected"]
+  },
+  "stats": {
+    "dollarsPerImpulse": 0.4,
+    "maxAirPerReport": 30,
+    "maxFlipsPerReport": 4,
+    "maxPartsPerReport": 12,
+    "maxFirePerReport": 10,
+    "maxHornsPerReport": 30,
+    "maxReversePerReport": 400
+  },
+  "bill": { "minLines": 3, "maxLines": 6, "baseFee": 250, "roundTo": 10, "dollarsPerPartLost": 400 },
+  "awards": { "min": 3, "max": 5, "perPlayer": 2 },
+  "replay": { "bufferSeconds": 15, "hz": 30, "clipBeforeSeconds": 5, "clipAfterSeconds": 2.5, "slowmoScale": 0.3, "maxClips": 8 },
+  "horns": { "soundboard": ["cucaracha", "clown", "trombone", "fart"], "cooldownSeconds": 0.35 }
+}

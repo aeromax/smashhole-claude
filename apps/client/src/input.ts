@@ -39,6 +39,10 @@ export interface FrameInput extends DriveInput {
   pushToTalk: boolean;
   radio: boolean;
   usePressed: boolean;
+  /** Rocket Boost (Shift). */
+  boost: boolean;
+  /** Horn soundboard: 1-4 on the keys or D-pad, 0 when none was pressed this frame. */
+  sound: 0 | 1 | 2 | 3 | 4;
   usingGamepad: boolean;
 }
 
@@ -60,6 +64,8 @@ export function pollInput(): FrameInput {
     pushToTalk: held.has('pushToTalk'),
     radio: held.has('radio'),
     usePressed: pressed.has('use'),
+    boost: held.has('boost'),
+    sound: pressed.has('sound1') ? 1 : pressed.has('sound2') ? 2 : pressed.has('sound3') ? 3 : pressed.has('sound4') ? 4 : 0,
     usingGamepad: false,
   };
   pressed.clear();
@@ -83,6 +89,8 @@ export function pollInput(): FrameInput {
     input.scoreboard ||= down(gp.scoreboard);
     input.cameraPressed ||= down(gp.camera) && !lastPad[gp.camera];
     input.usePressed ||= down(gp.use) && !lastPad[gp.use];
+    input.boost ||= down(gp.boost);
+    if (!input.sound) input.sound = ([gp.sound1, gp.sound2, gp.sound3, gp.sound4].findIndex((b) => down(b) && !lastPad[b]) + 1) as 0 | 1 | 2 | 3 | 4;
     lastPad = pad.buttons.map((b) => b.pressed);
   }
   return input;

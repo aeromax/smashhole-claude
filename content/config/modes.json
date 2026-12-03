@@ -1,5 +1,8 @@
 {
-  "free-roam": { "name": "Free Roam Chaos", "respawnSeconds": 3 },
+  "free-roam": {
+    "name": "Free Roam Chaos",
+    "respawnSeconds": 3
+  },
   "derby": {
     "name": "Classic Derby",
     "roundSeconds": 300,
@@ -74,6 +77,19 @@
   "claimMaxDistance": 10,
   "countdownSeconds": 3,
   "roundEndSeconds": 5,
-  "resultsSeconds": 12,
-  "fireDamagePerSecond": 18
+  "resultsSeconds": 45,
+  "fireDamagePerSecond": 18,
+  "taxi": {
+    "name": "Taxi from Hell",
+    "roundSeconds": 300,
+    "pickupRadius": 4,
+    "dropRadius": 7,
+    "fare": 1000,
+    "speedBonusMax": 1000,
+    "speedBonusSeconds": 60,
+    "passengerEjectImpulse": 6000,
+    "dropLockSeconds": 1,
+    "fareScore": 1,
+    "minDropDistance": 60
+  }
 }

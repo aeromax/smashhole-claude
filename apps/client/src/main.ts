@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  DEFAULT_CAR, LOBBY_MAP, MSG, cars, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
-  type GameEvent, type ImpactEvent, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
+  DEFAULT_CAR, LOBBY_MAP, MSG, cars, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
+  type FxMsg, type GameEvent, type ImpactEvent, type MutatorId, type ResultsMsg, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
 import { CarCamera } from './camera.ts';
@@ -24,6 +24,12 @@ import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
 import { loadGarage } from './carAsset.ts';
 import { endpoint } from './net/session.ts';
+import { Announcer } from './comedy/announcer.ts';
+import { DriverStats } from './comedy/stats.ts';
+import { ReplayBuffer, clipFrom, type Clip, type Pose as ReplayPose } from './comedy/replay.ts';
+import { ReplayView } from './comedy/replayView.ts';
+import { MutatorView } from './comedy/mutators.ts';
+import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -49,12 +55,21 @@ const effects = new Effects(arena.scene);
 const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
 const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall
 const modeView = new ModeView(arena.scene, audio);
+const announcer = new Announcer(audio, ui.caption);
+const mut = new MutatorView(R, world, arena.scene);
+const stats = new DriverStats();
+const replayBuf = new ReplayBuffer(comedyConfig.replay.bufferSeconds, comedyConfig.replay.hz);
+const clips = new Map<number, Clip>();
+const replay = new ReplayView();
+let results: ResultsMsg | undefined;
+const MC = mutatorsConfig.mutators;
 
 // ---- Map: one physics body + one render group, swapped when the room changes map --------
 let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
+let movers = new Movers(R, world, arena.scene, map);
 /** The server's latest whole prop state; applied when its map is the one loaded. */
 let propSnap: PropsSnapshot | undefined;
 const propNet: PropNet = {
@@ -76,12 +91,15 @@ function buildProps() {
 function loadMap(id: string) {
   map = maps[id] ?? maps[LOBBY_MAP]!;
   mapPhys.dispose();
+  movers.dispose();
+  mut.clearPuddles();
   props.dispose();
   mapView.group.removeFromParent();
   mapPhys = buildMapPhysics(R, world, map);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
+  movers = new Movers(R, world, arena.scene, map);
   props = buildProps();
   status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
 }
@@ -143,14 +161,24 @@ let killCamTarget: string | null = null;
 let voice: VoiceChat | undefined;
 let voiceView: ui.VoiceView | undefined;
 let micTesting = false;
+let goneSeen = 0;
+const remoteBoost = new Map<string, boolean>();
 
 // room.state has no players until the first patch arrives after joining.
 const state = () => (room?.state as ui.MatchView | undefined)?.players ? (room!.state as ui.MatchView) : undefined;
 const myPlayer = () => state()?.players.get(me);
 const spawnFor = (slot: number) => map.spawns[slot % map.spawns.length]!;
 const roleOf = (id: string) => (state()?.players.get(id)?.role ?? '') as Role;
+/** A mutator is live during a match, not in the lobby. */
+const mutOn = (id: MutatorId) => { const st = state(); return !!st && st.phase !== 'lobby' && st.mutators.split(',').includes(id); };
+const carOpts = () => ({ scale: mutOn('tiny-cars') ? MC['tiny-cars'].scale : 1, restitution: mutOn('bouncy-castle') ? MC['bouncy-castle'].restitution : undefined });
+/** Car Roulette carries damage over as a percentage: a fresh car starts at `keep` of its health. */
+function carryOver(c: Car, id: string) {
+  const keep = state()?.players.get(id)?.keep ?? 1;
+  if (keep < 1 && mutOn('car-roulette')) for (const part of c.states.values()) part.health = Math.max(1, part.maxHealth * keep);
+}
 /** Modes where a wrecked car comes back; elsewhere it's out for the round. */
-const respawning = (st: ui.MatchView | undefined) => !st || st.phase !== 'playing' || ['free-roam', 'ctf', 'juggernaut', 'infection', 'wreck-the-world', 'insurance-fraud'].includes(st.mode);
+const respawning = (st: ui.MatchView | undefined) => !st || st.phase !== 'playing' || ['free-roam', 'ctf', 'juggernaut', 'infection', 'wreck-the-world', 'insurance-fraud', 'taxi'].includes(st.mode);
 /** Mass, torque and top-speed multipliers for a car in the current mode. */
 function scalesFor(id: string): [number, number, number] {
   const st = state();
@@ -167,8 +195,10 @@ function scalesFor(id: string): [number, number, number] {
 function damageScale(): number {
   const st = state();
   if (st?.phase !== 'playing') return 1;
-  if (st.mode === 'sumo') return modesConfig.sumo.damageScale;
-  return roleOf(me) === 'jugg' ? 1 / modesConfig.juggernaut.healthScale : 1;
+  if (mutOn('bouncy-castle')) return MC['bouncy-castle'].damageScale;
+  const k = mutOn('glass-cannons') ? MC['glass-cannons'].damageScale : 1;
+  if (st.mode === 'sumo') return modesConfig.sumo.damageScale * k;
+  return (roleOf(me) === 'jugg' ? 1 / modesConfig.juggernaut.healthScale : 1) * k;
 }
 const CLAIM_MODES = new Set(['ctf', 'hot-potato', 'infection']);
 const claimImpulse = Math.min(modesConfig.ctf.flagStealImpulse, modesConfig['hot-potato'].bombPassImpulse, modesConfig.infection.infectImpulse);
@@ -183,8 +213,10 @@ function spawnLocal(life: number) {
   if (car) { if (car.wrecked) husks.push(car); else car.dispose(); }
   const p = myPlayer();
   const pick = carFor(me);
-  car = new Car(ctx, pick.def, spawnFor(p?.slot ?? 0), { id: me, life, color: p?.color, asset: pick.asset });
+  car = new Car(ctx, pick.def, spawnFor(p?.slot ?? 0), { id: me, life, color: p?.color, asset: pick.asset, ...carOpts() });
+  carryOver(car, me);
   wreckSentFor = -1;
+  goneSeen = 0;
 }
 
 function removeRemote(r: Remote) {
@@ -207,29 +239,40 @@ function onGameEvent(e: GameEvent) {
     const r = remotes.get(e.victim);
     if (r?.car && !r.car.wrecked) r.car.wreck(e.cause);
     if (e.victim === me && car && !car.wrecked) car.wreck(e.cause); // server-side wrecks (the bomb)
-    const list = e.attacker ? packs.killfeed.crash : packs.killfeed[e.cause === 'crash' ? 'suicide' : e.cause];
-    ui.killfeed(pickLine(list, 'filthy', { attacker: nick(e.attacker), victim: nick(e.victim) }));
+    if (e.seq !== undefined) recordClip({ seq: e.seq, victim: e.victim, attacker: e.attacker, impulse: e.impulse ?? 0 });
     if (e.victim === me) {
       killCamTarget = e.attacker;
       const respawns = respawning(st);
       ui.banner(pickLine(respawns ? packs.taunts.respawn : packs.taunts.spectate), 3000);
     }
-  } else if (e.type === 'roundStart') ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  } else if (e.type === 'feed') ui.killfeed(e.text);
+  else if (e.type === 'cue') { if (!e.who || e.who.includes(me)) announcer.cue(e.cue, e.text, endpoint); }
+  else if (e.type === 'swap') ui.banner('EVERYBODY SWITCH!', 2000);
+  else if (e.type === 'fare') { if (e.by === me) { ui.money(e.amount, 1); ui.banner('Fare delivered!', 1800); } }
+  else if (e.type === 'roundStart') ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
   else if (e.type === 'roundEnd') {
     const who = e.winner ? `${nick(e.winner)} wins${st && st.rounds > 1 ? ` round ${e.round}` : ''}` : 'Nobody wins. Classic.';
     ui.banner(e.text ? `${e.text} · ${who}` : who, modesConfig.roundEndSeconds * 1000);
   } else if (e.type === 'transfer') {
-    // Steals and passes name the taker as {attacker}; an infection names the infector. First bomb / patient zero get no line.
-    const who = e.what === 'infect' ? { attacker: nick(e.from), victim: nick(e.to) }
-      : e.what === 'flagDrop' ? { attacker: '', victim: nick(e.from) } : { attacker: nick(e.to), victim: nick(e.from) };
-    if ((e.what !== 'bombPass' && e.what !== 'infect') || e.from) ui.killfeed(pickLine(packs.killfeed[e.what], 'filthy', who));
-    if (e.to === me) ui.banner(({ flagGrab: 'You have the flag. Run!', flagSteal: 'You stole the flag!', bombPass: 'YOU HAVE THE BOMB. Ram someone!', infect: 'You are infected. Spread it.', jugg: 'You are the Juggernaut!', flagDrop: '' })[e.what], 2000);
+    // Kill-feed lines for these come from the server as `feed` events; the banner is for the person it happened to.
+    const line = ({ flagGrab: 'You have the flag. Run!', flagSteal: 'You stole the flag!', bombPass: 'YOU HAVE THE BOMB. Ram someone!', infect: 'You are infected. Spread it.', jugg: 'You are the Juggernaut!', flagDrop: '', pickup: 'Passenger aboard. Floor it!', eject: '' })[e.what];
+    if (e.what === 'eject') { if (e.from === me) ui.banner('You lost your passenger!', 2000); }
+    else if (e.to === me) ui.banner(line, 2000);
   } else if (e.type === 'crumble') ui.banner(e.ringsLeft ? 'The outer ring is going!' : 'Last ring. Nowhere to run.', 1500);
   else if (e.type === 'bill') { if (e.by === me) ui.money(e.amount, e.mult); }
   else if (e.type === 'claim') {
     if (e.victim === me) ui.claimForm(e.amount, nick(e.attacker), packs.claims);
     else ui.killfeed(`${nick(e.victim)} filed a ${ui.dollars(e.amount)} claim against ${nick(e.attacker)}`);
   } else if (e.type === 'strike') ui.banner(`${e.by === me ? 'You' : nick(e.by)} bowled a STRIKE! +${ui.dollars(e.amount)}`, 2500);
+}
+
+/** Cut the wreck's clip once its tail has played out; keep only the biggest few. */
+function recordClip(info: { seq: number; victim: string; attacker: string | null; impulse: number }) {
+  const R_ = comedyConfig.replay, impactAt = performance.now() / 1000;
+  setTimeout(() => {
+    clips.set(info.seq, clipFrom(replayBuf, info, impactAt, R_.clipBeforeSeconds, R_.clipAfterSeconds));
+    while (clips.size > R_.maxClips) clips.delete([...clips.values()].sort((a, b) => a.impulse - b.impulse)[0]!.seq);
+  }, R_.clipAfterSeconds * 1000);
 }
 
 async function join() {
@@ -264,7 +307,8 @@ async function join() {
     if (!r.car) {
       const p = state()?.players.get(id);
       const pick = carFor(id);
-      r.car = new Car(ctx, pick.def, { position: s.pos, yaw: 0 }, { id, life: s.life, remote: true, color: p?.color, asset: pick.asset });
+      r.car = new Car(ctx, pick.def, { position: s.pos, yaw: 0 }, { id, life: s.life, remote: true, color: p?.color, asset: pick.asset, ...carOpts() });
+      carryOver(r.car, id);
       for (const ev of r.pending.filter((e) => e.life === s.life)) r.car.applyImpact(ev);
       r.pending = r.pending.filter((e) => e.life > s.life);
     }
@@ -277,6 +321,13 @@ async function join() {
     }
   });
   room.onMessage(MSG.gameEvent, (e: GameEvent) => onGameEvent(e));
+  room.onMessage(MSG.results, (m: ResultsMsg) => { results = m; });
+  room.onMessage(MSG.fx, (m: FxMsg) => {
+    if (m.k === 'horn') audio.horn(m.v === 0 ? 'default' : comedyConfig.horns.soundboard[m.v - 1]!, remotes.get(m.id)?.car?.root.position);
+    else if (m.k === 'boost') remoteBoost.set(m.id, m.on);
+    else mut.addPuddle(m.x, m.z, performance.now());
+  });
+  void announcer.load(endpoint);
   room.onMessage(MSG.props, (s: PropsSnapshot) => { propSnap = s; if (s.mapId === map.id) { props.dispose(); props = buildProps(); } });
   room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
   room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
@@ -306,6 +357,10 @@ const lobby: ui.LobbyHandlers = {
   ready: (r) => room?.send(MSG.setup, { ready: r }),
   start: (mode) => room?.send(MSG.host, { action: 'start', mode }),
   map: (id) => room?.send(MSG.host, { action: 'map', map: id }),
+  filth: (r) => room?.send(MSG.host, { action: 'filth', filth: r }),
+  mutators: (ids) => room?.send(MSG.host, { action: 'mutators', mutators: ids }),
+  randomMutators: () => room?.send(MSG.host, { action: 'mutators', random: true }),
+  again: () => room?.send(MSG.host, { action: 'again' }),
   mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
   micMode: (m) => voice?.setMode(m),
   micTest: (on) => { micTesting = on; voice?.micTest(on); },
@@ -327,6 +382,7 @@ const queue = new R.EventQueue(true);
 const pt = new THREE.Vector3(), dir = new THREE.Vector3();
 let scrape = 0, sparkCooldown = 0, slowmo = 0;
 const boostCooldown = new Map<string, number>();
+let boosting = false, explodeCooldown = 0, boostLeft = MC['rocket-boost'].boostSeconds, oilIn = MC['oil-slicks'].intervalSeconds, oilGrip = 0, hornReady = 0, statIn = 2;
 
 function step(input: FrameInput) {
   const now = performance.now();
@@ -338,6 +394,11 @@ function step(input: FrameInput) {
   for (const h of husks) if (!h.remote) h.vehicle.step(NO_INPUT, dt);
   const chassis = car && !car.wrecked ? Array.from({ length: car.vehicle.body.numColliders() }, (_, i) => car!.vehicle.body.collider(i)) : [];
   props.beforeStep(chassis);
+  movers.step(Date.now() / 1000);
+  if (boosting && car && !car.wrecked) {
+    const b = car.vehicle.body, f = new THREE.Vector3(0, 0, 1).applyQuaternion(b.rotation()), k = b.mass() * 9.81 * MC['rocket-boost'].force * dt;
+    b.applyImpulse({ x: f.x * k, y: f.y * k, z: f.z * k }, true);
+  }
   const before = car ? { ...car.vehicle.body.linvel() } : null;
   let brokeThrough = false;
   world.step(queue);
@@ -404,6 +465,12 @@ function step(input: FrameInput) {
     car.applyImpact(ev);
     room?.send(MSG.impact, ev);
     effects.sparks(b.point, b.dir.clone().negate(), Math.min(60, 10 + b.impulse / 600));
+    if (mutOn('everything-explodes') && now > explodeCooldown) {
+      explodeCooldown = now + MC['everything-explodes'].cooldownSeconds * 1000;
+      effects.explosion(b.point, 1.2);
+      audio.explosion(b.point);
+      onExplode(b.point, { radius: MC['everything-explodes'].radius, impulse: MC['everything-explodes'].impulse }, b.attacker);
+    }
     if (b.impulse > D.slowmo.impulse) slowmo = D.slowmo.seconds;
   }
   car?.snapshot();
@@ -462,6 +529,57 @@ renderer.setAnimationLoop((now) => {
     audio.explosion(car!.root.position);
   }
   if (raw.spectate) spectateIndex += raw.spectate;
+
+  // ---- Comedy layer: horns, mutators, stats ----
+  const alive = !!car && !car.wrecked && !locked;
+  const send = (m: FxMsg extends infer F ? (F extends { id: string } ? Omit<F, 'id'> : never) : never) => room?.send(MSG.fx, m);
+  if (alive && now > hornReady && (raw.horn || raw.sound)) {
+    hornReady = now + comedyConfig.horns.cooldownSeconds * 1000;
+    audio.horn(raw.sound ? comedyConfig.horns.soundboard[raw.sound - 1]! : 'default');
+    send({ k: 'horn', v: raw.sound });
+  }
+  const ready = !!st && st.phase !== 'lobby';
+  world.gravity = { x: 0, y: physicsConfig.gravity * (mutOn('moon-gravity') ? MC['moon-gravity'].gravityScale : 1), z: 0 };
+  mut.setFog(mutOn('fog-of-shame'));
+  mut.setPinball(mutOn('pinball'), map);
+  if (!ready) mut.clearPuddles();
+  if (car) {
+    car.vehicle.airScale = mutOn('moon-gravity') ? MC['moon-gravity'].airControlScale : 1;
+    // Rocket boost: Shift burns the tank (3 s), which refills over 6 s.
+    const B = MC['rocket-boost'], want = mutOn('rocket-boost') && alive && raw.boost && boostLeft > 0;
+    boostLeft = Math.min(B.boostSeconds, Math.max(0, boostLeft + (want ? -realDt : (realDt * B.boostSeconds) / B.rechargeSeconds)));
+    if (want !== boosting) send({ k: 'boost', on: want });
+    boosting = want;
+    // Oil: leak a puddle on a timer; touching any puddle takes the grip for a second.
+    if (mutOn('oil-slicks') && alive) {
+      const O = MC['oil-slicks'];
+      oilIn -= realDt;
+      if (oilIn <= 0) { oilIn = O.intervalSeconds; mut.addPuddle(car.root.position.x, car.root.position.z, now); send({ k: 'oil', x: car.root.position.x, z: car.root.position.z }); }
+      if (mut.inPuddle(car.root.position.x, car.root.position.z) && car.vehicle.wheelsOnGround) oilGrip = O.noGripSeconds;
+    } else oilGrip = 0;
+    oilGrip = Math.max(0, oilGrip - realDt);
+    car.vehicle.gripScale = oilGrip > 0 ? 0.05 : 1;
+    if (mutOn('pinball') && alive) {
+      const fling = mut.bump(car.root.position.x, car.root.position.z, now);
+      if (fling) car.vehicle.body.setLinvel({ x: fling[0] * MC.pinball.flingSpeed, y: 5, z: fling[1] * MC.pinball.flingSpeed }, true);
+    }
+    // Stats only the driver can see, reported every couple of seconds.
+    if (st?.phase === 'playing' && !car.wrecked) {
+      const gone = [...car.states.values()].filter((p) => p.gone).length;
+      for (; goneSeen < gone; goneSeen++) stats.partLost();
+      stats.update({ dt: realDt, grounded: car.vehicle.wheelsOnGround, upY: car.vehicle.up[1], speed: car.vehicle.speed, burning: car.fuse !== null || (100 * car.engine.health) / car.engine.maxHealth < D.engine.fireBelow });
+    }
+  }
+  statIn -= realDt;
+  if (statIn <= 0) { statIn = 2; const m = stats.take(); if (m) room?.send(MSG.stat, m); }
+  for (const [id, on] of remoteBoost) {
+    const c = remotes.get(id)?.car;
+    if (!on || !c || c.wrecked) continue;
+    effects.sparks(c.root.localToWorld(new THREE.Vector3(0, 0.6, -2.4)), new THREE.Vector3(0, 0.2, -1).applyQuaternion(c.root.quaternion), 6);
+  }
+  if (boosting && car) effects.sparks(car.root.localToWorld(new THREE.Vector3(0, 0.6, -2.4 * car.scale)), new THREE.Vector3(0, 0.2, -1).applyQuaternion(car.root.quaternion), 8);
+  mut.update(now);
+  movers.update(Date.now() / 1000);
 
   const t0 = performance.now();
   acc += frameDt;
@@ -542,7 +660,13 @@ renderer.setAnimationLoop((now) => {
     }
   }
   audio.listen(cam.camera);
-  audio.update(car && !car.wrecked ? car.vehicle.rpm : 0, car?.vehicle.throttleOut ?? 0, raw.horn && !!car && !car.wrecked, scrape);
+  audio.update(car && !car.wrecked ? car.vehicle.rpm : 0, car?.vehicle.throttleOut ?? 0, scrape);
+  // The replay buffer: every visible car's pose, ~30 times a second.
+  const poses = new Map<string, ReplayPose>();
+  for (const [id, c] of [[me, car], ...[...remotes].map(([rid, r]) => [rid, r.car] as const)] as [string, Car | undefined][]) {
+    if (c) poses.set(id, { p: c.root.position.toArray() as [number, number, number], q: c.root.quaternion.toArray() as [number, number, number, number] });
+  }
+  replayBuf.push(now / 1000, poses);
 
   // HUD
   const speed = car?.vehicle.speed ?? 0;
@@ -552,6 +676,7 @@ renderer.setAnimationLoop((now) => {
   $('#hint').textContent = !car ? ''
     : st?.phase === 'countdown' ? String(Math.ceil(st.timeLeft) || 'GO')
       : out ? `Spectating${living.length > 1 ? ' · ←/→ to switch' : ''}`
+        : mutOn('rocket-boost') && (boosting || boostLeft < MC['rocket-boost'].boostSeconds) ? `BOOST ${boostLeft.toFixed(1)}s`
         : car.wrecked ? (room ? 'WRECKED' : `WRECKED · back in ${Math.max(0, Math.ceil(offlineRespawn))}`)
           : car.fuse !== null ? `ENGINE FUSE ${car.fuse.toFixed(1)}s`
             : pad ? 'Press E to launch'
@@ -564,7 +689,9 @@ renderer.setAnimationLoop((now) => {
   if (st && room) {
     ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView);
     ui.renderModeBar(st, me);
-    ui.renderResults(st, me);
+    if (st.phase !== 'results') { results = undefined; replay.stop(); }
+    ui.renderResults(st, me, results, () => room?.send(MSG.host, { action: 'again' }));
+    if (st.phase === 'results') replay.show(document.querySelector<HTMLCanvasElement>('#replay'), results?.best ? clips.get(results.best.seq) : undefined, (id) => st.players.get(id)?.color ?? '#888888');
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
     ui.renderTalking(st, me, voiceView);
   }
@@ -603,6 +730,6 @@ function scaleWarning(st: ui.MatchView | undefined, c: Car) {
 // Dev/test hook: lets Playwright read live telemetry.
 if (import.meta.env.DEV) {
   Object.assign(window, { __smashhole: {
-    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, get props() { return props; }, get map() { return map; }, debris: ctx.debris, remotes, audio, effects, world, fps: () => fps,
+    get car() { return car; }, get vehicle() { return car?.vehicle; }, get room() { return room; }, get voice() { return voice; }, get props() { return props; }, get map() { return map; }, debris: ctx.debris, remotes, audio, announcer, mut, clips, replay, get results() { return results; }, effects, world, fps: () => fps,
   } });
 }

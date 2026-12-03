@@ -46,12 +46,14 @@ export const ControlsConfigSchema = z.object({
     throttle: keyList, brake: keyList, left: keyList, right: keyList, handbrake: keyList,
     reset: keyList, camera: keyList, lookBack: keyList, horn: keyList, debug: keyList,
     scoreboard: keyList, spectatePrev: keyList, spectateNext: keyList, pushToTalk: keyList, radio: keyList, use: keyList,
+    boost: keyList, sound1: keyList, sound2: keyList, sound3: keyList, sound4: keyList,
   }),
   gamepad: z.object({
     deadzone: z.number().min(0).max(0.9),
     throttle: z.number().int(), brake: z.number().int(), handbrake: z.number().int(), reset: z.number().int(),
     camera: z.number().int(), lookBack: z.number().int(), horn: z.number().int(),
     pushToTalk: z.number().int(), radio: z.number().int(), scoreboard: z.number().int(), use: z.number().int(),
+    boost: z.number().int(), sound1: z.number().int(), sound2: z.number().int(), sound3: z.number().int(), sound4: z.number().int(),
   }),
 });
 
@@ -122,6 +124,10 @@ export const ModesConfigSchema = z.object({
   infection: z.object({ name: z.string(), roundSeconds: positive, infectImpulse: positive, massScale: positive, infectPoints: int, survivePoints: int, lastSurvivorPoints: int }),
   'wreck-the-world': z.object({ name: z.string(), roundSeconds: positive, comboWindowSeconds: positive, comboStep: positive, comboMax: positive, carWreckValue: int }),
   'insurance-fraud': z.object({ name: z.string(), roundSeconds: positive, dollarsPerImpulse: positive, speedBonusPerMs: positive, ownFaultScale: z.number().min(0).max(1) }),
+  taxi: z.object({
+    name: z.string(), roundSeconds: positive, pickupRadius: positive, dropRadius: positive, fare: z.number().min(0), speedBonusMax: z.number().min(0), speedBonusSeconds: positive,
+    passengerEjectImpulse: positive, dropLockSeconds: positive, fareScore: int, minDropDistance: z.number().min(0),
+  }),
   /** After any flag/bomb/infection transfer, the new holder can't be claimed again for this long. */
   claimImmunitySeconds: positive,
   /** A hit claim between two cars further apart than this (server's latest snapshots) is rejected. */
@@ -138,6 +144,40 @@ export const NetConfigSchema = z.object({
   maxCarSpeed: positive, jumpSlackSeconds: z.number().min(0),
 });
 export type ModesConfig = z.infer<typeof ModesConfigSchema>;
+const nonNeg = z.number().min(0);
+export const ComedyConfigSchema = z.object({
+  defaultFilth: z.enum(['mild', 'crude', 'filthy']),
+  doubleWreckSeconds: positive, bigAirSeconds: positive, rolloverCooldownSeconds: nonNeg,
+  killfeed: z.object({ heavyImpulse: positive, hugeImpulse: positive }),
+  announcer: z.object({ minGapSeconds: nonNeg, priority: z.array(z.string()) }),
+  stats: z.object({ dollarsPerImpulse: positive, maxAirPerReport: positive, maxFlipsPerReport: positive, maxPartsPerReport: positive, maxFirePerReport: positive, maxHornsPerReport: positive, maxReversePerReport: positive }),
+  bill: z.object({ minLines: z.number().int().positive(), maxLines: z.number().int().positive(), baseFee: nonNeg, roundTo: positive, dollarsPerPartLost: nonNeg }),
+  awards: z.object({ min: z.number().int().positive(), max: z.number().int().positive(), perPlayer: z.number().int().positive() }),
+  replay: z.object({ bufferSeconds: positive, hz: positive, clipBeforeSeconds: positive, clipAfterSeconds: positive, slowmoScale: positive, maxClips: z.number().int().positive() }),
+  horns: z.object({ soundboard: z.array(z.string()).length(4), cooldownSeconds: nonNeg }),
+});
+export type ComedyConfig = z.infer<typeof ComedyConfigSchema>;
+
+const mutatorBase = { name: z.string(), blurb: z.string() };
+export const MUTATOR_IDS = ['moon-gravity', 'everything-explodes', 'rocket-boost', 'oil-slicks', 'car-roulette', 'glass-cannons', 'bouncy-castle', 'tiny-cars', 'pinball', 'fog-of-shame'] as const;
+export type MutatorId = (typeof MUTATOR_IDS)[number];
+/** content/config/mutators.json: each mutator is a config override plus optional hooks (the hooks live in the client and the room). */
+export const MutatorsConfigSchema = z.object({
+  randomCount: z.number().int().min(1),
+  mutators: z.object({
+    'moon-gravity': z.object({ ...mutatorBase, gravityScale: positive, airControlScale: positive }),
+    'everything-explodes': z.object({ ...mutatorBase, propImpulse: positive, radius: positive, impulse: positive, cooldownSeconds: nonNeg }),
+    'rocket-boost': z.object({ ...mutatorBase, boostSeconds: positive, rechargeSeconds: positive, force: positive }),
+    'oil-slicks': z.object({ ...mutatorBase, intervalSeconds: positive, radius: positive, noGripSeconds: positive, puddleSeconds: positive }),
+    'car-roulette': z.object({ ...mutatorBase, intervalSeconds: positive, minHealth: z.number().min(0).max(1) }),
+    'glass-cannons': z.object({ ...mutatorBase, damageScale: positive }),
+    'bouncy-castle': z.object({ ...mutatorBase, restitution: positive, damageScale: nonNeg }),
+    'tiny-cars': z.object({ ...mutatorBase, scale: positive }),
+    pinball: z.object({ ...mutatorBase, count: z.number().int().positive(), radius: positive, flingSpeed: positive, cooldownSeconds: nonNeg }),
+    'fog-of-shame': z.object({ ...mutatorBase, density: positive }),
+  }),
+});
+export type MutatorsConfig = z.infer<typeof MutatorsConfigSchema>;
 export type NetConfig = z.infer<typeof NetConfigSchema>;
 
 export const VoiceConfigSchema = z.object({
@@ -152,10 +192,29 @@ export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 
 export const RatingSchema = z.enum(['mild', 'crude', 'filthy']);
 export const LineSchema = z.object({ text: z.string().min(1), rating: RatingSchema });
-const lines = z.array(LineSchema).min(1);
+/** Every list needs a mild line, or a host who turns the Filth Level down could be left with nothing to show. */
+const lines = z.array(LineSchema).min(1).refine((l) => l.some((x) => x.rating === 'mild'), 'needs at least one mild line');
 export const KillfeedPackSchema = z.object({
-  crash: lines, fire: lines, suicide: lines, engine: lines, fall: lines, bomb: lines,
+  crash: lines, crashHeavy: lines, crashHuge: lines, fire: lines, suicide: lines, engine: lines, fall: lines, bomb: lines,
   flagGrab: lines, flagSteal: lines, flagDrop: lines, bombPass: lines, infect: lines, jugg: lines,
+  taxiPickup: lines, taxiEject: lines, taxiFare: lines,
+});
+/** Every announcer cue the spec lists. */
+export const CUES = ['round_start', 'first_blood', 'wreck', 'double_wreck', 'flag_taken', 'flag_stolen', 'bomb_passed', 'bomb_boom', 'big_air', 'rollover', 'suicide', 'taxi_eject', 'infected', 'last_survivor', 'round_end', 'winner', 'loser'] as const;
+export type Cue = (typeof CUES)[number];
+export const AnnouncerPackSchema = z.object(Object.fromEntries(CUES.map((c) => [c, lines])) as Record<Cue, typeof lines>);
+/** Per-round stats that feed the awards and the Repair Bill. */
+export const STATS = ['wrecks', 'deaths', 'suicides', 'dmgDealt', 'dmgTaken', 'biggestHit', 'longestAir', 'flips', 'partsLost', 'fireSeconds', 'horns', 'reverseMeters'] as const;
+export type StatName = (typeof STATS)[number];
+export const AwardsPackSchema = z.object({
+  awards: z.array(z.object({
+    id: z.string(), name: z.string(), blurb: z.string(), rating: RatingSchema,
+    stat: z.enum([...STATS, 'score']), pick: z.enum(['max', 'min']), min: z.number().min(0), unit: z.string().default(''),
+  })).min(3),
+});
+export const JokesPackSchema = z.object({
+  tips: lines,
+  billItems: z.array(z.object({ text: z.string().min(1), rating: RatingSchema, weight: positive })).min(3),
 });
 export const TauntsPackSchema = z.object({ respawn: lines, spectate: lines });
 /** Insurance Fraud claim forms: absurd itemized lines, and a stamp. */
@@ -165,10 +224,11 @@ export type Rating = z.infer<typeof RatingSchema>;
 const RATING_ORDER: Rating[] = ['mild', 'crude', 'filthy'];
 /** Pick a random line at or below the filth level; never the same text twice in a row per list. */
 const lastPicked = new WeakMap<Line[], string>();
-export function pickLine(list: Line[], maxRating: Rating = 'filthy', vars: Record<string, string> = {}): string {
-  const allowed = list.filter((l) => RATING_ORDER.indexOf(l.rating) <= RATING_ORDER.indexOf(maxRating));
+export const ratingAllowed = (r: Rating, max: Rating) => RATING_ORDER.indexOf(r) <= RATING_ORDER.indexOf(max);
+export function pickLine(list: Line[], maxRating: Rating = 'filthy', vars: Record<string, string> = {}, random: () => number = Math.random, keep: (l: Line) => boolean = () => true): string {
+  const allowed = list.filter((l) => ratingAllowed(l.rating, maxRating) && keep(l));
   const pool = allowed.length > 1 ? allowed.filter((l) => l.text !== lastPicked.get(list)) : allowed;
-  const line = pool[Math.floor(Math.random() * pool.length)];
+  const line = pool[Math.floor(random() * pool.length)];
   if (!line) return '';
   lastPicked.set(list, line.text);
   return line.text.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? k);
@@ -266,6 +326,15 @@ export const MapDefSchema = z.object({
   /** Static blockout geometry: houses, roads, the loop, half-pipe, quarry walls. rot is XYZ Euler radians. */
   blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true) })).default([]),
   props: z.array(PropPlacementSchema).default([]),
+  /** Taxi from Hell: where passengers wait and where they want to go. */
+  taxi: z.object({ pickups: z.array(vec3).min(2), dropoffs: z.array(vec3).min(2) }).optional(),
+  /** Kinematic set pieces driven by the shared wall clock, so every client sees the same swing: the Junkyard's wrecking ball and crusher. */
+  movers: z.array(z.discriminatedUnion('kind', [
+    /** A ball on a chain swinging about `pivot` along `axis`. */
+    z.object({ kind: z.literal('pendulum'), pivot: vec3, length: positive, radius: positive, amplitudeDeg: positive, periodSeconds: positive, phase: z.number().default(0), axis: z.enum(['x', 'z']).default('x') }),
+    /** A slab that rises and slams down: `center` is its lowest point, `rise` how far it lifts. */
+    z.object({ kind: z.literal('press'), center: vec3, half: vec3, rise: positive, periodSeconds: positive, phase: z.number().default(0) }),
+  ])).default([]),
 });
 
 export type PhysicsConfig = z.infer<typeof PhysicsConfigSchema>;

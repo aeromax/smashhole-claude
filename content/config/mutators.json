@@ -1,0 +1,15 @@
+{
+  "randomCount": 2,
+  "mutators": {
+    "moon-gravity": { "name": "Moon Gravity", "blurb": "Gravity x0.3, air control x2.", "gravityScale": 0.3, "airControlScale": 2 },
+    "everything-explodes": { "name": "Everything Explodes", "blurb": "Every hit above the minimum goes bang. Props too.", "propImpulse": 1e9, "radius": 6, "impulse": 9000, "cooldownSeconds": 0.4 },
+    "rocket-boost": { "name": "Rocket Boost", "blurb": "Shift: 3 s of rocket, 6 s to recharge.", "boostSeconds": 3, "rechargeSeconds": 6, "force": 2.4 },
+    "oil-slicks": { "name": "Oil Slicks", "blurb": "Everyone leaks oil every 8 s. Oil is zero grip for 1 s.", "intervalSeconds": 8, "radius": 2.6, "noGripSeconds": 1, "puddleSeconds": 40 },
+    "car-roulette": { "name": "Car Roulette", "blurb": "Every 45 s everyone gets a different car. Damage carries over as a percentage.", "intervalSeconds": 45, "minHealth": 0.15 },
+    "glass-cannons": { "name": "Glass Cannons", "blurb": "Damage dealt x3, damage taken x3.", "damageScale": 3 },
+    "bouncy-castle": { "name": "Bouncy Castle", "blurb": "Restitution x4, no damage, maximum stupidity.", "restitution": 0.9, "damageScale": 0 },
+    "tiny-cars": { "name": "Tiny Cars", "blurb": "Every car at 40%. The map stays full size.", "scale": 0.4 },
+    "pinball": { "name": "Pinball", "blurb": "Bumpers everywhere. Try not to be the ball.", "count": 14, "radius": 2.2, "flingSpeed": 22, "cooldownSeconds": 0.5 },
+    "fog-of-shame": { "name": "Fog of Shame", "blurb": "Dense fog. Horns are the only way to find people.", "density": 0.045 }
+  }
+}

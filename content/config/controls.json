@@ -51,6 +51,26 @@
     ],
     "use": [
       "KeyE"
+    ],
+    "boost": [
+      "ShiftLeft",
+      "ShiftRight"
+    ],
+    "sound1": [
+      "Digit1",
+      "Numpad1"
+    ],
+    "sound2": [
+      "Digit2",
+      "Numpad2"
+    ],
+    "sound3": [
+      "Digit3",
+      "Numpad3"
+    ],
+    "sound4": [
+      "Digit4",
+      "Numpad4"
     ]
   },
   "gamepad": {
@@ -65,6 +85,11 @@
     "pushToTalk": 4,
     "radio": 8,
     "scoreboard": 9,
-    "use": 1
+    "use": 2,
+    "boost": 1,
+    "sound1": 12,
+    "sound2": 13,
+    "sound3": 14,
+    "sound4": 15
   }
 }

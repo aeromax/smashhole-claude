@@ -83,6 +83,6 @@ export class TestBay {
     this.effects.update(dt);
     this.cam.update(dt, car.root, car.wrecked ? 0 : car.vehicle.speed, input.lookBack, this.effects.shake, car.size);
     this.ctx.audio.listen(this.cam.camera);
-    this.ctx.audio.update(car.wrecked ? 0 : car.vehicle.rpm, car.vehicle.throttleOut, input.horn && !car.wrecked, 0);
+    this.ctx.audio.update(car.wrecked ? 0 : car.vehicle.rpm, car.vehicle.throttleOut, 0);
   }
 }

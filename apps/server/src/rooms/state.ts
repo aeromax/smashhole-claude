@@ -14,6 +14,8 @@ export const Player = schema({
   wrecks: t.uint16(),
   deaths: t.uint16(),
   role: t.string(),   // Role: '' | carrier | bomb | jugg | infected
+  keep: t.number(),   // Car Roulette: share of health this life's car starts with (1 = fresh)
+  swaps: t.uint16(),  // Car Roulette: bumps with `life`, so the client spawns the new car where the old one was
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 
@@ -37,5 +39,10 @@ export const MatchState = schema({
   fuse: t.number(),       // Hot Potato: seconds left, or -1 while still hidden
   ringsLeft: t.uint8(),   // Sumo: outer rings still standing
   objTimer: t.number(),   // Sumo: seconds to the next crumble
+  dropOn: t.boolean(),    // Taxi: a passenger is aboard and wants to go to dropX/dropZ
+  dropX: t.number(),
+  dropZ: t.number(),
+  filth: t.string(),      // Rating: the host's Filth Level
+  mutators: t.string(),   // comma-separated MutatorIds the host switched on
 }, 'MatchState');
 export type MatchState = SchemaType<typeof MatchState>;

@@ -150,5 +150,91 @@
       "text": "{attacker} took down the Juggernaut and the keys to the truck",
       "rating": "crude"
     }
+  ],
+  "crashHeavy": [
+    {
+      "text": "{attacker} folded {victim} like a lawn chair",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} rearranged {victim}'s chassis and their religion",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} turned {victim} into a fucking pancake",
+      "rating": "filthy"
+    },
+    {
+      "text": "{attacker} reduced {victim} to a very expensive accordion",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} T-boned {victim}'s whole bloodline",
+      "rating": "crude"
+    }
+  ],
+  "crashHuge": [
+    {
+      "text": "{attacker} sent {victim} to the next postcode",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} annihilated {victim}. Their mother felt it.",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} fucked {victim} into the next dimension",
+      "rating": "filthy"
+    },
+    {
+      "text": "{attacker} deleted {victim} from the timeline",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} made {victim}'s insurance guy cry",
+      "rating": "crude"
+    }
+  ],
+  "taxiPickup": [
+    {
+      "text": "{attacker} picked up the passenger",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} has a screaming passenger on the roof",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} grabbed the passenger like a cheap date",
+      "rating": "filthy"
+    }
+  ],
+  "taxiEject": [
+    {
+      "text": "{victim} lost the passenger",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} launched {victim}'s passenger into orbit",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} knocked {victim}'s passenger the fuck off the roof",
+      "rating": "filthy"
+    }
+  ],
+  "taxiFare": [
+    {
+      "text": "{attacker} delivered a fare",
+      "rating": "mild"
+    },
+    {
+      "text": "{attacker} dropped off the passenger. Alive. Mostly.",
+      "rating": "crude"
+    },
+    {
+      "text": "{attacker} delivered a shit-scared passenger. Tip: none.",
+      "rating": "filthy"
+    }
   ]
 }

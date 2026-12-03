@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type Vec3 } from '@smashhole/shared';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { MSG, MUTATOR_IDS, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { fileURLToPath } from 'node:url';
 import { createServer } from './app.ts';
 
 const port = 34567;
@@ -79,7 +80,7 @@ describe('server', () => {
     expect(a.state.winnerId).toBe(b.sessionId);
     const pb = a.state.players.get(b.sessionId)!;
     expect(pb.score).toBe(modesConfig.derby.wreckPoints + modesConfig.derby.winPoints);
-    expect(events).toContainEqual({ type: 'wreck', victim: a.sessionId, attacker: b.sessionId, cause: 'crash' });
+    expect(events).toContainEqual({ type: 'wreck', victim: a.sessionId, attacker: b.sessionId, cause: 'crash', impulse: 20000, seq: 1 });
     expect(events).toContainEqual({ type: 'roundEnd', winner: b.sessionId, round: 1 });
     await a.leave(); await b.leave();
   }, 15000);
@@ -248,5 +249,121 @@ describe('garage and Car Prep publishing', () => {
       delete process.env.ADMIN_PASSWORD;
       delete process.env.CARS_DIR;
     }
+  });
+});
+
+describe('humor layer over the wire', () => {
+  const quiet = (r: Room) => { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.impact, () => {}); r.onMessage(MSG.snapshot, () => {}); r.onMessage(MSG.props, () => {}); r.onMessage(MSG.propOwn, () => {}); };
+
+  it('only the host sets the Filth Level and mutators, only in the lobby; Random 2 picks two; all ten stack', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    const b = await new Client(url).joinById(a.roomId, {});
+    for (const r of [a, b]) { quiet(r); r.onMessage(MSG.gameEvent, () => {}); }
+    await until(() => a.state.players?.size === 2);
+    expect(a.state.filth).toBe('filthy');
+    expect(a.state.mutators).toBe('');
+    b.send(MSG.host, { action: 'filth', filth: 'mild' });
+    b.send(MSG.host, { action: 'mutators', mutators: ['pinball'] });
+    await wait(200);
+    expect(a.state.filth).toBe('filthy');
+    expect(a.state.mutators).toBe('');
+    a.send(MSG.host, { action: 'filth', filth: 'mild' });
+    await until(() => a.state.filth === 'mild');
+    a.send(MSG.host, { action: 'mutators', random: true });
+    await until(() => a.state.mutators.split(',').filter(Boolean).length === 2);
+    a.send(MSG.host, { action: 'mutators', mutators: [...MUTATOR_IDS] });
+    await until(() => a.state.mutators.split(',').length === 10);
+    expect(a.state.mutators.split(',').sort()).toEqual([...MUTATOR_IDS].sort());
+    a.send(MSG.host, { action: 'mutators', mutators: ['not-a-mutator'] }); // rejected by the schema: unchanged
+    await wait(150);
+    expect(a.state.mutators.split(',')).toHaveLength(10);
+    await a.leave(); await b.leave();
+  });
+
+  it('sends a numbered wreck with its kill feed line and announcer cues; stats trigger air and rollover cues; horns reach the others', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, { nickname: 'Dave' });
+    const b = await new Client(url).joinById(a.roomId, { nickname: 'Mike' });
+    const c = await new Client(url).joinById(a.roomId, { nickname: 'Cat' });
+    for (const r of [a, b, c]) quiet(r);
+    const events: GameEvent[] = [], fx: unknown[] = [];
+    a.onMessage(MSG.gameEvent, (e: GameEvent) => events.push(e));
+    b.onMessage(MSG.gameEvent, () => {});
+    c.onMessage(MSG.gameEvent, () => {});
+    b.onMessage(MSG.fx, (m) => fx.push(m));
+    await until(() => a.state.players?.size === 3);
+    a.send(MSG.host, { action: 'start', mode: 'derby' });
+    await until(() => a.state.phase === 'playing', (modesConfig.countdownSeconds + 2) * 1000);
+    const life = a.state.players.get(b.sessionId)!.life;
+    b.send(MSG.impact, { carId: b.sessionId, life, partId: 'hood', localPoint: [0, 0, 2], localDir: [0, 0, -1], magnitude: 3, impulse: 60000, seed: 1, attackerId: a.sessionId });
+    await wait(100);
+    b.send(MSG.wrecked, { life, cause: 'crash' });
+    a.send(MSG.stat, { air: 4, flips: 1 });
+    c.send(MSG.fx, { k: 'horn', v: 3 });
+    b.send(MSG.fx, { k: 'horn', v: 99 }); // not a horn: dropped
+    await until(() => events.some((e) => e.type === 'cue' && e.cue === 'rollover'));
+    const cues = events.filter((e) => e.type === 'cue').map((e) => e.type === 'cue' && e.cue);
+    expect(cues).toEqual(expect.arrayContaining(['round_start', 'first_blood', 'big_air', 'rollover']));
+    expect(events.find((e) => e.type === 'wreck')).toMatchObject({ victim: b.sessionId, attacker: a.sessionId, impulse: 60000, seq: 1 });
+    const feed = events.find((e) => e.type === 'feed');
+    expect(feed && feed.type === 'feed' && feed.text).toMatch(/Dave/);
+    expect(feed && feed.type === 'feed' && feed.text).toMatch(/Mike/);
+    await until(() => fx.length > 0);
+    expect(fx).toEqual([{ k: 'horn', v: 3, id: c.sessionId }]);
+    for (const r of [a, b, c]) await r.leave();
+  }, 20000);
+
+  it('ends a match with the Repair Bills, 3+ awards and the best wreck, and Again starts another', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, { nickname: 'Dave' });
+    const b = await new Client(url).joinById(a.roomId, { nickname: 'Mike' });
+    for (const r of [a, b]) { quiet(r); r.onMessage(MSG.gameEvent, () => {}); }
+    let results: ResultsMsg | undefined;
+    b.onMessage(MSG.results, (m: ResultsMsg) => { results = m; });
+    await until(() => a.state.players?.size === 2);
+    a.send(MSG.host, { action: 'start', mode: 'derby' });
+    for (let round = 1; round <= modesConfig.derby.rounds; round++) {
+      await until(() => a.state.phase === 'playing' && a.state.round === round, 12000);
+      const life = a.state.players.get(b.sessionId)!.life;
+      b.send(MSG.impact, { carId: b.sessionId, life, partId: 'hood', localPoint: [0, 0, 2], localDir: [0, 0, -1], magnitude: 3, impulse: 8000 * round, seed: 1, attackerId: a.sessionId });
+      await wait(60);
+      b.send(MSG.wrecked, { life, cause: 'crash' });
+      await until(() => a.state.phase === 'roundEnd' || a.state.phase === 'results', 5000);
+    }
+    await until(() => a.state.phase === 'results', 12000);
+    await until(() => !!results);
+    expect(results!.awards.length).toBeGreaterThanOrEqual(3);
+    expect(results!.bills.map((x) => x.nickname).sort()).toEqual(['Dave', 'Mike']);
+    for (const bill of results!.bills) expect(bill.lines.reduce((t, l) => t + l.amount, 0)).toBe(bill.total);
+    const mike = results!.bills.find((x) => x.nickname === 'Mike')!;
+    expect(mike.total).toBeGreaterThan(comedyConfig.bill.baseFee);
+    expect(results!.best).toMatchObject({ victimName: 'Mike', attackerName: 'Dave', impulse: 8000 * modesConfig.derby.rounds, seq: modesConfig.derby.rounds });
+    // A late joiner during the results screen still gets them.
+    const late = await new Client(url).joinById(a.roomId, { nickname: 'Late' });
+    let lateGot: ResultsMsg | undefined;
+    late.onMessage(MSG.results, (m: ResultsMsg) => { lateGot = m; });
+    quiet(late); late.onMessage(MSG.gameEvent, () => {});
+    await until(() => !!lateGot);
+    // Only the host can play again.
+    b.send(MSG.host, { action: 'again' });
+    await wait(150);
+    expect(a.state.phase).toBe('results');
+    a.send(MSG.host, { action: 'again' });
+    await until(() => a.state.phase === 'countdown');
+    expect(a.state.round).toBe(0);
+    for (const r of [a, b, late]) await r.leave();
+  }, 60000);
+
+  it('lists announcer clips dropped into a cue folder, and serves them', async () => {
+    const dir = fileURLToPath(new URL('../../../content/packs/announcer/winner', import.meta.url));
+    const file = `${dir}/zz-test-clip.ogg`;
+    mkdirSync(dir, { recursive: true });
+    try {
+      writeFileSync(file, 'OggS fake');
+      const list = await (await fetch(`${url}/api/announcer`)).json() as Record<string, string[]>;
+      expect(list.winner).toContain('/content/packs/announcer/winner/zz-test-clip.ogg');
+      expect((await fetch(`${url}/content/packs/announcer/winner/zz-test-clip.ogg`)).status).toBe(200);
+      expect((await fetch(`${url}/content/packs/announcer/winner/..%2Fannouncer.json`)).status).toBe(404);
+      expect((await fetch(`${url}/content/packs/announcer/nope/zz-test-clip.ogg`)).status).toBe(404);
+    } finally { rmSync(file, { force: true }); }
+    expect(((await (await fetch(`${url}/api/announcer`)).json()) as Record<string, string[]>).winner ?? []).not.toContain('/content/packs/announcer/winner/zz-test-clip.ogg');
   });
 });
