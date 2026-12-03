@@ -1,5 +1,7 @@
 {
   "defaultPort": 2567,
   "maxPlayers": 8,
-  "roomName": "match"
+  "roomName": "match",
+  "reconnectSeconds": 30,
+  "shutdownGraceSeconds": 8
 }

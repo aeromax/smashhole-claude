@@ -19,7 +19,10 @@ import { FireWall } from './vfx/fireWall.ts';
 import { Debris } from './debris.ts';
 import { drawDamage } from './hud.ts';
 import { SnapshotBuffer } from './net/interp.ts';
-import { connect, fetchServerInfo, fetchVoiceToken, roomCodeFromUrl } from './net/session.ts';
+import { connect, fetchServerInfo, fetchVoiceToken, roomCodeFromUrl, waitForServer } from './net/session.ts';
+import { hideLoading, showLoading } from './loading.ts';
+import { initSettings } from './settingsUi.ts';
+import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
 import { loadGarage } from './carAsset.ts';
@@ -40,12 +43,19 @@ const status = $('#status');
 let map: MapDef = maps[LOBBY_MAP]!;
 
 // ---- World ------------------------------------------------------------------------------
+showLoading('Loading…', 0.05);
 const renderer = createRenderer($<HTMLCanvasElement>('#scene'));
 renderer.info.autoReset = false; // the composer renders several passes per frame
 const arena = createScene(renderer);
 const cam = new CarCamera();
 const composer = createPost(renderer, arena.scene, cam.camera, arena.sun);
-const [R, garage, propAssets] = await Promise.all([initRapier(), loadGarage(endpoint), loadPropAssets()]);
+const loaded = { physics: 0, cars: 0, props: 0 };
+const progress = <K extends keyof typeof loaded>(k: K, f: number) => { loaded[k] = f; showLoading('Loading physics, cars and props…', 0.1 + 0.9 * (loaded.physics + loaded.cars + loaded.props) / 3); };
+const [R, garage, propAssets] = await Promise.all([
+  initRapier().then((r) => { progress('physics', 1); return r; }),
+  loadGarage(endpoint, (d, t) => progress('cars', t ? d / t : 1)).then((g) => { progress('cars', 1); return g; }),
+  loadPropAssets().then((a) => { progress('props', 1); return a; }),
+]);
 /** A player's car from the garage: their pick, else the default, else the bundled placeholder. */
 const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? '') ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
 const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
@@ -275,9 +285,27 @@ function recordClip(info: { seq: number; victim: string; attacker: string | null
   }, R_.clipAfterSeconds * 1000);
 }
 
+const netBanner = (text: string) => { const el = $('#netstate'); el.textContent = text; el.hidden = !text; };
+const netStats = new NetStats();
+let ping = 0;
+
+/** The server went away (a redeploy, a crash) and the SDK gave up: wait for it, then reload and rejoin the same room code. */
+async function serverLost(code: string) {
+  netBanner('Server restarting — hang tight, rejoining…');
+  await waitForServer({ onTick: (up) => netBanner(up ? 'Server is back — rejoining…' : 'Server restarting — hang tight, rejoining…') });
+  sessionStorage.setItem('rejoin', code);
+  location.reload();
+}
+
 async function join() {
-  const info = await fetchServerInfo();
+  // After a redeploy this page reloads itself: skip the form and go straight back into the same room.
+  const rejoinCode = sessionStorage.getItem('rejoin');
+  sessionStorage.removeItem('rejoin');
+  let auto = !!rejoinCode && rejoinCode === roomCodeFromUrl() && !!localStorage.getItem('nickname');
+  let info = await fetchServerInfo();
+  if (!info && auto) { showLoading('Waiting for the server…'); await waitForServer({ graceMs: 0 }); info = await fetchServerInfo(); }
   if (!info) {
+    hideLoading();
     status.textContent = `${map.name} · offline (server unreachable)`;
     spawnLocal(0);
     return;
@@ -285,21 +313,32 @@ async function join() {
   let error: string | undefined;
   for (;;) {
     const code = roomCodeFromUrl();
-    const form = await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
+    hideLoading();
+    const form = auto ? { nickname: localStorage.getItem('nickname')!, password: localStorage.getItem('password') ?? '' }
+      : await ui.showJoin({ code, passwordRequired: info.passwordRequired, error });
+    showLoading(code ? `Joining room ${code}…` : 'Creating your room…');
     try {
-      room = await connect(code, form.nickname, form.password);
+      room = await connect(code, form.nickname, form.password, auto);
       break;
     } catch (e) {
       error = /password/i.test(String(e)) ? 'Wrong password.' : code ? `Couldn't join ${code}. Maybe it ended? Leave the code off to start a new room.` : String(e);
       if (code && !/password/i.test(String(e))) history.replaceState(null, '', '/');
+      auto = false;
     }
   }
   me = room.sessionId;
+  // Network meter for the F3 overlay: count every byte through the one connection (it survives reconnects).
+  const conn = room.connection;
+  const send = conn.send.bind(conn), onmessage = conn.events.onmessage;
+  conn.send = (d: Uint8Array) => { netStats.addUp(d.byteLength); send(d); };
+  conn.events.onmessage = (e: MessageEvent) => { netStats.addDown((e.data as ArrayBuffer).byteLength ?? 0); onmessage?.(e); };
+  setInterval(() => room?.ping((ms) => { ping = ms; }), 2000);
   status.textContent = `${map.name} · room ${room.roomId}`;
   room.onMessage(MSG.snapshot, (bytes: Uint8Array) => {
     const s = decodeSnapshot(bytes, 1);
     const id = [...(state()?.players.entries() ?? [])].find(([, p]) => p.slot === bytes[0])?.[0];
     if (!s || !id || id === me) return;
+    netStats.snapshot(id);
     let r = remotes.get(id);
     if (!r) remotes.set(id, (r = { id, buffer: new SnapshotBuffer(), pending: [] }));
     if (r.car && s.life !== r.car.life) { if (r.car.wrecked) husks.push(r.car); else r.car.dispose(); r.car = undefined; r.buffer = new SnapshotBuffer(); }
@@ -332,9 +371,15 @@ async function join() {
   room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
   room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
   room.onMessage(MSG.propBreak, (m: PropBrokenMsg) => props.onBroken(m));
-  room.onLeave(() => { status.textContent = `${map.name} · disconnected — reload to rejoin`; });
+  // A dropped socket: the server holds our seat for serverConfig.reconnectSeconds and the SDK retries by itself. If it
+  // gives up (the server restarted, so the room is gone), onLeave fires and serverLost() reloads into the same room code.
+  room.onDrop(() => netBanner('Connection lost — reconnecting…'));
+  room.onReconnect(() => netBanner(''));
+  const code = room.roomId;
+  room.onLeave(() => { status.textContent = `${map.name} · disconnected`; void serverLost(code); });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
   spawnLocal(myPlayer()!.life);
+  hideLoading();
   // Voice: token from our server, then LiveKit (the mic prompt appears here, as the spec's join flow says).
   voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
   if (info.voice) {
@@ -375,6 +420,13 @@ const voiceWorld: VoiceWorld = {
   radioOnly: (id) => { const p = state()?.players.get(id); return !!p && !p.alive; },
   burning: (id) => { const c = remotes.get(id)?.car; return !!c && !c.wrecked && (100 * c.engine.health) / c.engine.maxHealth < D.engine.fireBelow; },
 };
+
+initSettings({
+  setVolume: (bus, v) => audio.setVolume(bus, v),
+  setQuality: (q) => composer.choose(q),
+  currentQuality: () => composer.quality,
+  micTest: { available: () => !!voice, active: () => micTesting, toggle: () => lobby.micTest(!micTesting) },
+});
 
 // ---- Fixed step -------------------------------------------------------------------------
 const dt = 1 / physicsConfig.fixedHz;
@@ -479,6 +531,7 @@ function step(input: FrameInput) {
 }
 
 // ---- Frame loop -------------------------------------------------------------------------
+const frames = new FrameStats();
 let acc = 0, last = performance.now(), physicsMs = 0, fps = 60, debug = false, sendIn = 0, hpIn = 0, burnIn = 0, seq = 0, orbit = 0, padReady = 0;
 const help = $('#help');
 setTimeout(() => help.classList.add('faded'), 12000);
@@ -695,17 +748,28 @@ renderer.setAnimationLoop((now) => {
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
     ui.renderTalking(st, me, voiceView);
   }
+  frames.add(realDt);
+  netStats.tick(now);
   if (debug) {
-    $('#debug').textContent = [
-      `fps      ${fps.toFixed(0)}`,
-      `physics  ${physicsMs.toFixed(2)} ms`,
-      `bodies   ${world.bodies.len()}`,
-      `debris   ${ctx.debris.count}`,
-      `props    ${props.awakeCount()} awake`,
-      `draws    ${renderer.info.render.calls}`,
+    // The spec's budgets, live: any line over its budget turns red. Bodies = what the 300 cap counts (debris, awake props, our car, husks).
+    const m: Metrics = {
+      fps: frames.fps, lowFps: frames.lowFps, physicsMs, drawCalls: renderer.info.render.calls, bodies: ctx.debris.count + props.awakeCount() + (car ? 1 : 0) + husks.length,
+      particles: effects.particleCount(), upKBs: netStats.upKBs, downKBs: netStats.downKBs,
+    };
+    const bad = overBudget(m);
+    const line = (k: keyof Metrics | undefined, text: string) => (k && bad.has(k) ? `<span class="bad">${text} ⚠</span>` : text);
+    $('#debug').innerHTML = [
+      line('fps', `fps      ${m.fps.toFixed(0)} avg · ${m.lowFps.toFixed(0)} 1% low`),
+      line('physicsMs', `physics  ${physicsMs.toFixed(2)} ms`),
+      line('bodies', `bodies   ${m.bodies} dynamic`),
+      line('drawCalls', `draws    ${m.drawCalls}`),
+      line('particles', `particles ${m.particles}`),
       `tris     ${renderer.info.render.triangles}`,
+      room ? `ping     ${ping.toFixed(0)} ms · jitter ${netStats.jitterMs.toFixed(0)} ms` : 'ping     offline',
+      line('upKBs', `net up   ${netStats.upKBs.toFixed(1)} KB/s`),
+      line('downKBs', `net down ${netStats.downKBs.toFixed(1)} KB/s`),
       `remotes  ${[...remotes.values()].filter((r) => r.car).length}`,
-      `quality  ${composer.quality}`,
+      `quality  ${composer.quality}${composer.benchmarking ? ' (benchmarking…)' : ''}`,
     ].join('\n');
   }
   renderer.info.reset();

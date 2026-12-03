@@ -12,6 +12,10 @@ export const ServerConfigSchema = z.object({
   defaultPort: z.number().int().positive(),
   maxPlayers: z.number().int().min(2).max(16),
   roomName: z.string().min(1),
+  /** How long a dropped player keeps their seat. */
+  reconnectSeconds: z.number().positive(),
+  /** Backstop on SIGTERM: exit after this long even if rooms haven't closed (Docker kills at 10 s). */
+  shutdownGraceSeconds: z.number().positive(),
 });
 
 export type GameNames = z.infer<typeof GameNamesSchema>;

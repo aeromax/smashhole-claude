@@ -7,6 +7,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { fileURLToPath } from 'node:url';
+import { matchMaker } from '@colyseus/core';
 import { createServer } from './app.ts';
 
 const port = 34567;
@@ -24,7 +25,7 @@ afterAll(async () => { await server.gracefullyShutdown(false); });
 describe('server', () => {
   it('answers the health check over IPv6 localhost', async () => {
     const res = await fetch(`http://[::1]:${port}/healthz`);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toMatchObject({ ok: true, rooms: expect.any(Number), players: expect.any(Number) });
   });
 
   it('creates a room with a 4-letter code that a second player can join', async () => {
@@ -35,6 +36,34 @@ describe('server', () => {
     expect(a.state.hostId).toBe(a.sessionId);
     expect(b.state.players.get(b.sessionId)?.nickname).toBe('Mike');
     await a.leave(); await b.leave();
+  });
+
+  it('keeps a dropped player\'s seat and lets them back in place', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, { nickname: 'A' });
+    const b = await new Client(url).joinById(a.roomId, { nickname: 'B' });
+    await until(() => a.state.players.size === 2);
+    const bid = b.sessionId;
+    // Cut B's socket without consent: the server holds the seat and the SDK reconnects on its own.
+    let dropped = false, back = false;
+    b.reconnection.minUptime = 0; // the SDK waits 5 s of uptime before its first retry; a fresh test room hasn't had it
+    b.onDrop(() => { dropped = true; });
+    b.onReconnect(() => { back = true; });
+    // Kill the socket from the server side, as a dead network would (no close frame, so no consent).
+    const seat = matchMaker.getLocalRoomById(a.roomId).clients.find((c) => c.sessionId === bid) as unknown as { ref: { terminate(): void } };
+    seat.ref.terminate();
+    await until(() => dropped && back, 15000);
+    expect(b.sessionId).toBe(bid);
+    await until(() => a.state.players.get(bid)?.connected === true);
+    expect(a.state.players.size).toBe(2);
+    await a.leave(); await b.leave();
+  }, 30000);
+
+  it('recreates a gone room under the same code, and refuses a code that is taken', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, { code: 'ZZZA' });
+    expect(a.roomId).toBe('ZZZA');
+    await expect(new Client(url).create(serverConfig.roomName, { code: 'zzza' })).rejects.toThrow();
+    await expect(new Client(url).create(serverConfig.roomName, { code: 'no' })).rejects.toThrow();
+    await a.leave();
   });
 
   it('rejects the wrong password when one is set', async () => {

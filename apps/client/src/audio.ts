@@ -19,6 +19,13 @@ export class GameAudio {
   private announcerSrc?: AudioBufferSourceNode;
   private scrapeGain!: GainNode;
 
+  /** The player's per-bus volume (settings), multiplied onto audio.json's mix. Applies before and after start(). */
+  private readonly userVolume: Record<'sfx' | 'engine' | 'announcer' | 'voice', number> = { sfx: 1, engine: 1, announcer: 1, voice: 1 };
+  setVolume(bus: keyof GameAudio['userVolume'], v: number) {
+    this.userVolume[bus] = v;
+    if (this.ctx) this.bus[bus].gain.value = cfg.buses[bus] * v;
+  }
+
   get state() { return this.ctx?.state ?? 'not started'; }
   /** For voice: the shared context and the Voice bus (undefined until start()). */
   get context() { return this.ctx; }
@@ -34,7 +41,7 @@ export class GameAudio {
     master.connect(ctx.destination);
     this.bus = Object.fromEntries((['sfx', 'engine', 'announcer', 'voice'] as const).map((k) => {
       const g = ctx.createGain();
-      g.gain.value = cfg.buses[k];
+      g.gain.value = cfg.buses[k] * this.userVolume[k];
       g.connect(master);
       return [k, g];
     })) as typeof this.bus;

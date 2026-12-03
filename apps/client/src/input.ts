@@ -1,12 +1,20 @@
 import { controlsConfig } from '@smashhole/shared';
 import type { DriveInput } from './sim/vehicle.ts';
+import { loadBindings, resetBindings as clearBindings, saveBinding, type Action } from './settings.ts';
 
-type Action = keyof typeof controlsConfig.keys;
 // One key can serve several actions (arrows steer while driving and cycle targets while spectating).
-const keyToActions = new Map<string, Action[]>();
-for (const [action, codes] of Object.entries(controlsConfig.keys) as [Action, string[]][]) {
-  for (const code of codes) keyToActions.set(code, [...(keyToActions.get(code) ?? []), action]);
+let bindings = loadBindings();
+let keyToActions = new Map<string, Action[]>();
+function index() {
+  keyToActions = new Map();
+  for (const [action, codes] of Object.entries(bindings) as [Action, string[]][]) {
+    for (const code of codes) keyToActions.set(code, [...(keyToActions.get(code) ?? []), action]);
+  }
 }
+index();
+export const keysFor = (a: Action) => bindings[a];
+export function rebind(action: Action, code: string) { saveBinding(action, code); bindings = loadBindings(); index(); }
+export function resetBindings() { clearBindings(); bindings = loadBindings(); index(); }
 
 const held = new Set<Action>();
 const pressed = new Set<Action>(); // edge-triggered, cleared each frame

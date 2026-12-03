@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { Server } from '@colyseus/core';
+import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { CUES, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
@@ -32,7 +32,10 @@ export function createServer() {
     transport,
     greet: false,
     express: (app) => {
-      app.get('/healthz', (_req, res) => { res.json({ ok: true }); });
+      // Counts only, no names or codes: the endpoint is public.
+      app.get('/healthz', (_req, res) => {
+        res.json({ ok: true, uptime: Math.round(process.uptime()), rooms: matchMaker.stats.local.roomCount, players: matchMaker.stats.local.ccu });
+      });
       app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD), voice: Boolean(voiceEnv()) }); });
       app.get('/api/cars', (_req, res) => { res.json(listCars()); });
       app.get('/api/announcer', (_req, res) => { res.json(announcerClips()); });
@@ -67,7 +70,7 @@ export function createServer() {
       // Production: serve the built client from the same origin. In dev, Vite serves it.
       if (existsSync(clientDist)) {
         app.use(express.static(clientDist));
-        app.get('/r/:code', (_req, res) => res.sendFile(`${clientDist}/index.html`));
+        app.get('/r/:code', (_req, res) => res.sendFile(`${clientDist}/index.html`, { dotfiles: 'allow' }));
       }
     },
   });
