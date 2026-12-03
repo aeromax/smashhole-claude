@@ -21,6 +21,7 @@ async function enter(path: string, nickname: string) {
   browsers.push(b);
   const page = await (await b.newContext({ viewport: { width: 800, height: 500 } })).newPage();
   await page.goto(`${path}?quality=low`);
+  if (!path.includes('/r/')) await page.getByRole('button', { name: 'Multiplayer' }).click(); // the loading screen's mode menu
   await page.getByLabel('Nickname').fill(nickname);
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);

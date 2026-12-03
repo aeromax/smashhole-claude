@@ -10,9 +10,26 @@ export function showLoading(step: string, frac?: number) {
     $('#loading-tip').textContent = pickLine(packs.jokes.tips, comedyConfig.defaultFilth);
   }
   el.hidden = false;
-  el.classList.remove('done');
+  el.classList.remove('done', 'menu', 'form');
   $('#loading-step').textContent = step;
   if (frac !== undefined) $('#loading-fill').style.width = `${Math.round(Math.min(1, Math.max(0.04, frac)) * 100)}%`;
+}
+
+/** Loading is finished: swap the bar for the Free drive / Multiplayer menu and wait for a pick. Offline, only single player works. */
+export function chooseMode(offline: boolean) {
+  const el = $('#loading'), multi = $<HTMLButtonElement>('#pick-multi');
+  el.hidden = false;
+  el.classList.remove('done', 'form');
+  el.classList.add('menu');
+  multi.disabled = offline;
+  multi.title = offline ? 'The server is unreachable' : '';
+  $('#pick-single').focus();
+  return new Promise<'single' | 'multi'>((resolve) => {
+    $('#loading-menu').onclick = (e) => {
+      const pick = (e.target as HTMLElement).closest('button')?.dataset.pick;
+      if (pick === 'single' || pick === 'multi') { el.classList.remove('menu'); resolve(pick); }
+    };
+  });
 }
 
 export function hideLoading() {
