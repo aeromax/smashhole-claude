@@ -16,6 +16,9 @@ import * as prep from './prep.ts';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(s: string) => document.querySelector<T>(s)!;
 /** Names come from the imported file: escape before they go into HTML. */
+// Inputs show imperial; settings and car.json stay SI (m, kg, km/h). Shown value = SI value * factor.
+const FT = 3.28084, IN = 39.3701, LB = 2.20462, MPH = 0.621371;
+const lengthM = () => Number($<HTMLInputElement>('#length').value) / FT;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const status = (text: string, kind: '' | 'ok' | 'bad' = '') => { const el = $('#status'); el.textContent = text; el.className = kind; };
 
@@ -50,14 +53,22 @@ scene.add(overlay);
 const highlight = new THREE.Group();
 const hlFill = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
 const hlEdge = new THREE.LineBasicMaterial({ color: 0xffe14d, depthTest: false, transparent: true });
+// Painted triangles: red on the surface (pulled slightly forward), so they show over the materials view too.
+const hlPaint = new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 scene.add(highlight);
 function drawHighlight() {
   for (const o of highlight.children as (THREE.Mesh | THREE.LineSegments)[]) o.geometry.dispose();
   highlight.clear();
-  if (!model || !selected.size) return;
-  const src = overlay.geometry.getAttribute('position').array as Float32Array, out: number[] = [];
-  for (let t = 0; t < model.piece.length; t++) if (selected.has(model.piece[t]!)) for (let k = 0; k < 9; k++) out.push(src[t * 9 + k]!);
-  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  if (!model) return;
+  const src = overlay.geometry.getAttribute('position').array as Float32Array;
+  const tris = (keep: (t: number) => boolean) => {
+    const out: number[] = [];
+    for (let t = 0; t < model!.piece.length; t++) if (keep(t)) for (let k = 0; k < 9; k++) out.push(src[t * 9 + k]!);
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  };
+  if (paint.size) { const p = new THREE.Mesh(tris((t) => paint.has(t)), hlPaint); p.renderOrder = 2; highlight.add(p); }
+  if (!selected.size) return;
+  const g = tris((t) => selected.has(model!.piece[t]!));
   const fill = new THREE.Mesh(g, hlFill), edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), hlEdge);
   fill.renderOrder = edges.renderOrder = 3;
   highlight.add(fill, edges);
@@ -112,7 +123,7 @@ async function loadFile(file: File) {
   const buf = await file.arrayBuffer();
   const root = /\.fbx$/i.test(file.name) ? new FBXLoader().parse(buf, '') : (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, '')).scene;
   model = prep.importScene(root);
-  orient = prep.autoOrient(model, Number($('#length').value));
+  orient = prep.autoOrient(model, lengthM());
   settings = prep.defaultSettings(model);
   prep.autoSplit(model);
   prep.autoTag(model);
@@ -121,7 +132,13 @@ async function loadFile(file: File) {
   opened(root, file.name);
 }
 /** A model and its settings are in: reset the editor around them. */
+// Unsaved work guard: once a model is open, reloading or leaving asks first, until it's published with no edits since.
+let unsaved = false;
+addEventListener('beforeunload', (e) => { if (unsaved) e.preventDefault(); });
+document.addEventListener('change', () => { if (model) unsaved = true; });
+canvas.addEventListener('pointerdown', () => { if (model) unsaved = true; });
 function opened(root: THREE.Object3D, label: string) {
+  unsaved = true;
   source = root;
   wrapper.clear(); wrapper.add(root);
   wheels = prep.detectWheels(model!);
@@ -146,7 +163,7 @@ async function editCar(id: string) {
   // Shown as loaded: wheel nodes need their centres back for the materials view.
   for (const w of car.def.wheels) root.getObjectByName(w.node ?? '')?.position.add(new THREE.Vector3(w.position[0], w.position[1] - car.def.suspension.restLength * prep.SAG, w.position[2]));
   orient = new THREE.Matrix4();
-  $('#length').value = prep.bounds(model).getSize(new THREE.Vector3()).z.toFixed(2);
+  $('#length').value = (prep.bounds(model).getSize(new THREE.Vector3()).z * FT).toFixed(1);
   opened(root, `Editing ${car.def.name}`);
 }
 $('#edit').onclick = () => { const id = $<HTMLSelectElement>('#garage').value; if (id) void editCar(id).catch((e) => status(String(e), 'bad')); };
@@ -158,11 +175,11 @@ function reorient(mat: THREE.Matrix4) {
   if (!model) return;
   prep.transform(model, mat);
   orient = mat.clone().multiply(orient);
-  orient = prep.fit(model, Number($('#length').value)).multiply(orient);
+  orient = prep.fit(model, lengthM()).multiply(orient);
   wheels = prep.detectWheels(model);
   geometryChanged();
 }
-$('#orient').onclick = () => { if (!model || !source) return; model = prep.importScene(source); orient = prep.autoOrient(model, Number($('#length').value)); prep.autoSplit(model); prep.autoTag(model); wheels = prep.detectWheels(model); geometryChanged(); };
+$('#orient').onclick = () => { if (!model || !source) return; model = prep.importScene(source); orient = prep.autoOrient(model, lengthM()); prep.autoSplit(model); prep.autoTag(model); wheels = prep.detectWheels(model); geometryChanged(); };
 $('#turn').onclick = () => reorient(new THREE.Matrix4().makeRotationY(Math.PI));
 $('#rot-x').onclick = () => reorient(new THREE.Matrix4().makeRotationX(Math.PI / 2));
 $('#rot-z').onclick = () => reorient(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
@@ -256,9 +273,22 @@ function setTool(t: typeof tool) {
   tool = t;
   for (const b of document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
   orbit.enabled = t === 'select' || t === 'orbit';
-  if ((t === 'brush' || t === 'box') && $('#show-model').checked) { $('#show-model').checked = false; piecesChanged(); }
+  if (t !== 'brush') cursor.visible = false;
 }
 let down: { x: number; y: number; shift: boolean } | null = null;
+// Brush cursor: a ring the size of the brush, lying on the surface under the mouse.
+const cursor = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48), new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true, side: THREE.DoubleSide }));
+cursor.renderOrder = 6; cursor.visible = false;
+scene.add(cursor);
+function moveCursor(e: PointerEvent) {
+  const h = tool === 'brush' && !placing && !bay?.car ? hit(e) : undefined;
+  cursor.visible = Boolean(h?.face);
+  if (!h?.face) return;
+  cursor.position.copy(h.point);
+  cursor.lookAt(h.point.clone().add(h.face.normal));
+  cursor.scale.setScalar(Number($<HTMLInputElement>('#brush').value));
+}
+canvas.addEventListener('pointerleave', () => { cursor.visible = false; });
 function brushAt(e: PointerEvent) {
   const h = hit(e);
   if (!h || !model) return;
@@ -277,6 +307,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (tool === 'brush' && !placing) brushAt(e);
 });
 canvas.addEventListener('pointermove', (e) => {
+  moveCursor(e);
   if (!down || placing) return;
   if (tool === 'brush') brushAt(e);
   if (tool === 'box') {
@@ -342,7 +373,7 @@ $('#makepart').onclick = () => {
 $('#wheels-detect').onclick = () => { if (model) { wheels = prep.detectWheels(model); piecesChanged(); status(`${wheels.length} wheels`, wheels.length >= 4 && wheels.length <= 6 ? 'ok' : 'bad'); } };
 $('#steer-rear').onchange = () => { settings.steerRear = $('#steer-rear').checked; };
 function renderWheels() {
-  $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<div class="row"><label>${w.id} radius <input type="number" step="0.01" min="0.1" max="1.5" data-wheel="${w.id}" value="${(settings.wheelRadius[w.id] ?? w.radius).toFixed(2)}" /></label>`
+  $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<div class="row"><label>${w.id} radius (in) <input type="number" step="0.5" min="4" max="59" data-wheel="${w.id}" value="${((settings.wheelRadius[w.id] ?? w.radius) * IN).toFixed(1)}" /></label>`
     + `<button data-place="${w.id}" aria-pressed="${placing === w.id}" title="Click the middle of this wheel's hub on the model">Place</button>`
     + `<button data-move="${w.id}" aria-pressed="${moving === w.id}" title="Drag this wheel's ring with the arrows">Move</button>`
     + `<button data-reset="${w.id}"${settings.wheelCenter[w.id] ? '' : ' disabled'} title="Back to the detected centre">Auto</button>`
@@ -350,7 +381,7 @@ function renderWheels() {
     + '<div>Place, then click the hub: the ring moves to that centre. Move: drag the ring with the arrows. Green rings are placed by hand. Remove: not a wheel.</div>'
     : 'Tag wheel pieces as "wheel" (or auto-tag), then detect.';
 }
-$('#wheels').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.wheel) { settings.wheelRadius[i.dataset.wheel] = Number(i.value); drawExtras(); } });
+$('#wheels').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.wheel) { settings.wheelRadius[i.dataset.wheel] = Number(i.value) / IN; drawExtras(); } });
 $('#wheels').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (b?.dataset.place) {
@@ -401,8 +432,8 @@ function drawExtras() {
 $('#show-colliders').onchange = () => drawExtras();
 
 // ---- Physics + paint + publish fields ----------------------------------------------------------------------------
-const fields: [string, keyof prep.Settings, 'n' | 's'][] = [
-  ['#mass', 'mass', 'n'], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n'], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
+const fields: [string, keyof prep.Settings, 'n' | 's', number?][] = [
+  ['#mass', 'mass', 'n', LB], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n', MPH], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
   ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#enginesound', 'engineSound', 's'], ['#enginepitch', 'enginePitch', 'n'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
   ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'], ['#preset', 'preset', 's'],
 ];
@@ -432,15 +463,15 @@ $('#snd-upload').onclick = async () => {
   } catch (e) { status(String(e instanceof Error ? e.message : e), 'bad'); }
 };
 function syncInputs() {
-  for (const [sel, key] of fields) ($(sel) as HTMLInputElement).value = String(settings[key]);
-  settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(v); });
+  for (const [sel, key, , f] of fields) ($(sel) as HTMLInputElement).value = String(f ? Math.round(Number(settings[key]) * f) : settings[key]);
+  settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(Math.round(v * IN * 10) / 10); });
   $('#steer-rear').checked = settings.steerRear;
 }
-for (const [sel, key, kind] of fields) {
+for (const [sel, key, kind, f] of fields) {
   $(sel).addEventListener('change', () => {
     if (!settings) return;
     const v = ($(sel) as HTMLInputElement).value;
-    (settings as unknown as Record<string, unknown>)[key] = kind === 'n' ? Number(v) : v;
+    (settings as unknown as Record<string, unknown>)[key] = kind === 'n' ? Number(v) / (f ?? 1) : v;
     if (key === 'preset') {
       const P = prep.PRESETS[settings.preset];
       Object.assign(settings, { mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph, engineSound: prep.PRESET_SOUND[settings.preset] });
@@ -450,7 +481,7 @@ for (const [sel, key, kind] of fields) {
     liveUpdate();
   });
 }
-for (const [i, a] of ['x', 'y', 'z'].entries()) $(`#com-${a}`).addEventListener('change', () => { settings.centerOfMass[i] = Number($(`#com-${a}`).value); drawExtras(); liveUpdate(); });
+for (const [i, a] of ['x', 'y', 'z'].entries()) $(`#com-${a}`).addEventListener('change', () => { settings.centerOfMass[i] = Math.round((Number($(`#com-${a}`).value) / IN) * 1000) / 1000; drawExtras(); liveUpdate(); });
 
 function build() {
   if (!model) throw new Error('Import a model first');
@@ -492,6 +523,7 @@ $('#publish').onclick = async () => {
     const r = await fetch(`${endpoint}/api/admin/cars`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'model/gltf-binary' }, body: glb });
     const body = await r.json() as { id?: string; error?: string };
     if (!r.ok) throw new Error(body.error ?? r.statusText);
+    unsaved = false;
     status(`Published "${def.name}" (${body.id}). It's in the garage now.`, 'ok');
   } catch (e) { status(`Publish failed: ${e instanceof Error ? e.message : String(e)}`, 'bad'); }
 };
@@ -515,7 +547,7 @@ renderer.setAnimationLoop((now) => {
   if (bay?.car) {
     bay.frame(dt);
     const c = bay.car;
-    $('#bayhud').textContent = `${Math.round(Math.abs(c.vehicle.speed) * 3.6)} km/h · ${c.wrecked ? 'WRECKED' : `engine ${Math.round(c.engine.health)}%`}`;
+    $('#bayhud').textContent = `${Math.round(Math.abs(c.vehicle.speed) * 2.236936)} mph · ${c.wrecked ? 'WRECKED' : `engine ${Math.round(c.engine.health)}%`}`;
     renderer.render(bay.scene, bay.cam.camera);
     return;
   }
