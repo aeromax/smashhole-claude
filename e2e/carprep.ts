@@ -11,7 +11,7 @@ export interface CarRecipe {
   length: number; preset: string; mass?: number; topSpeed?: number; toughness?: number; hulls?: number; color: string;
 }
 
-type Prep = { camera: { position: { x: number } }; model: { pieces: { tag: string }[] } | null; wheels: { id: string }[]; bay?: { car?: { vehicle: { speed: number; body: { translation(): { z: number } } }; view: { parts: Map<string, { rest: Float32Array; mesh: { geometry: { attributes: { position: { array: Float32Array } } } } }> } } } };
+type Prep = { camera: { position: { x: number } }; settings: { mass: number; wheelCenter: Record<string, [number, number, number]> }; model: { pieces: { tag: string }[] } | null; wheels: { id: string }[]; bay?: { car?: { vehicle: { speed: number; body: { translation(): { z: number } } }; view: { parts: Map<string, { rest: Float32Array; mesh: { geometry: { attributes: { position: { array: Float32Array } } } } }> } } } };
 declare global { interface Window { __carprep: Prep } }
 
 export const ADMIN_PASSWORD = 'e2e-admin';
@@ -26,13 +26,17 @@ export const maxDent = () => {
   return m;
 };
 
-export async function prepCar(page: Page, r: CarRecipe, opts: { paintSplit?: boolean } = {}) {
+export async function openCarPrep(page: Page) {
   await page.goto('/admin/cars/');
   if (await page.locator('#admin-password').isVisible()) {
     await page.locator('#admin-password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await expect(page.locator('#login')).toHaveCount(0);
+}
+
+export async function prepCar(page: Page, r: CarRecipe, opts: { paintSplit?: boolean } = {}) {
+  await openCarPrep(page);
 
   // 1. Import at the target length; auto-orient, auto-split and auto-tag run on import.
   await page.locator('#length').fill(String(r.length));

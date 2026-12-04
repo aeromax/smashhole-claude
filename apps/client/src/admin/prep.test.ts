@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importScene, livePieces, merge, newPiece, wheelCenterAt, type Model } from './prep.ts';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { CarDefSchema } from '@smashhole/shared';
+import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importCar, importScene, livePieces, merge, newPiece, wheelCenterAt, type Model } from './prep.ts';
 
 async function load(id: string): Promise<Model> {
   const buf = readFileSync(new URL(`../../../../content/sources/${id}.glb`, import.meta.url));
@@ -120,5 +122,22 @@ describe('Car Prep pipeline', () => {
     const { def } = buildCar(m, { ...defaultSettings(m, 'Truck'), id: 'garbage-truck' });
     expect(def.wheels.map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RL2', 'wheel_RR', 'wheel_RR2']);
     expect(def.wheels.filter((w) => w.steer)).toHaveLength(2);
+  });
+
+  it('opens a published car for editing and rebuilds the same car from it', async () => {
+    const dir = new URL('../../../../content/cars/muscle/', import.meta.url);
+    const def = CarDefSchema.parse(JSON.parse(readFileSync(new URL('car.json', dir), 'utf8')));
+    const buf = readFileSync(new URL('car.glb', dir));
+    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+    const { model, settings } = importCar(gltf.scene, def);
+    expect(settings).toMatchObject({ id: 'muscle', preset: 'Muscle', mass: def.mass, hullCount: def.colliders.length, paintMaterial: def.paintMaterial, engine: 'front', steerRear: false });
+    const again = buildCar(model, settings).def;
+    expect(again.parts.map((p) => p.id).sort()).toEqual(def.parts.map((p) => p.id).sort());
+    expect(again.torqueCurve).toEqual(def.torqueCurve);
+    for (const w of def.wheels) {
+      const v = again.wheels.find((x) => x.node === w.node)!;
+      expect(Math.hypot(...v.position.map((x, i) => x - w.position[i]!))).toBeLessThan(0.01);
+      expect([v.radius, v.steer, v.drive]).toEqual([w.radius, w.steer, w.drive]);
+    }
   });
 });
