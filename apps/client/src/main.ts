@@ -833,7 +833,7 @@ renderer.setAnimationLoop((now) => {
     }
   }
   audio.listen(cam.camera);
-  audio.update(car && !car.wrecked ? car.vehicle.rpm : 0, car?.vehicle.throttleOut ?? 0, scrape);
+  audio.update(car && !car.wrecked ? car.vehicle.rpm : 0, car?.vehicle.throttleOut ?? 0, scrape, car?.def);
   // The replay buffer: every visible car's pose, ~30 times a second.
   const poses = new Map<string, ReplayPose>();
   for (const [id, c] of [[me, car], ...[...remotes, ...bots].map(([rid, r]) => [rid, r.car] as const)] as [string, Car | undefined][]) {

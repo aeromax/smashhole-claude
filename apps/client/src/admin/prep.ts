@@ -417,12 +417,16 @@ export const PRESETS = {
   Supercar: { mass: 1400, drivetrain: 'AWD', torqueCurve: [[1000, 300], [3500, 520], [6500, 560], [8200, 480], [8800, 400]], idleRpm: 1000, redlineRpm: 8800, gears: [3.1, 2.2, 1.65, 1.3, 1.05], reverseRatio: 3.0, finalDrive: 3.7, shiftUpRpm: 8400, shiftDownRpm: 3500, efficiency: 0.9, brakeForce: 70, maxSteerDeg: 30, topSpeedKph: 290, toughness: 0.8, restLength: 0.3, stiffness: 36 },
 } as const;
 export type PresetName = keyof typeof PRESETS;
+/** The recorded engine each preset starts with (content/cars/<id>/engine/). */
+export const PRESET_SOUND: Record<PresetName, string> = { Shitbox: 'shitbox', Sedan: 'sedan', Muscle: 'muscle', Truck: 'garbage-truck', Supercar: 'sedan' };
 
 export interface Settings {
   id: string; name: string; blurb: string; rating: 'mild' | 'crude' | 'filthy';
   preset: PresetName; mass: number; drivetrain: 'FWD' | 'RWD' | 'AWD'; toughness: number; topSpeedKph: number;
   centerOfMass: [number, number, number]; hullCount: number; steerRear: boolean;
   engine: 'front' | 'mid' | 'rear'; horn: string; paintMaterial: string; paintColor: string;
+  /** Recorded engine id ('' = synth) and its pitch multiplier. */
+  engineSound: string; enginePitch: number;
   /** Per wheel id: radius override. */
   wheelRadius: Record<string, number>;
   /** Per wheel id: centre override in car space, clicked on the model in step 4. */
@@ -453,7 +457,7 @@ export function defaultSettings(m: Model, preset: PresetName = 'Sedan'): Setting
   return {
     id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude', preset,
     mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph,
-    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default',
+    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default', engineSound: PRESET_SOUND[preset], enginePitch: 1,
     paintMaterial: paint?.name ?? '', paintColor: '#c8321e', wheelRadius: {}, wheelCenter: {},
   };
 }
@@ -533,6 +537,7 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
     torqueCurve: P.torqueCurve, idleRpm: P.idleRpm, redlineRpm: P.redlineRpm, gears: P.gears, reverseRatio: P.reverseRatio, finalDrive: P.finalDrive,
     shiftUpRpm: P.shiftUpRpm, shiftDownRpm: P.shiftDownRpm, efficiency: P.efficiency, brakeForce: P.brakeForce * (s.mass / P.mass),
     maxSteerDeg: P.maxSteerDeg, topSpeedKph: s.topSpeedKph, toughness: s.toughness, horn: s.horn, paintColor: s.paintColor,
+    ...(s.engineSound ? { engineSound: s.engineSound } : {}), ...(s.enginePitch !== 1 ? { enginePitch: s.enginePitch } : {}),
     paintMaterial: s.paintMaterial, model: 'car.glb',
     parts,
     colliders: hulls(m, s.hullCount, skip).map((points) => ({ type: 'hull', points })),
