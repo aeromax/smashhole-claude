@@ -69,16 +69,26 @@
     <button id="settings-btn" class="ghost" aria-label="Settings" title="Settings (Esc)">⚙</button>
     <aside id="settings" hidden></aside>
     <aside id="lobby" hidden></aside>
+    <button id="online-btn" class="ghost" hidden></button>
+    <aside id="online" hidden aria-label="Online players">
+      <div class="online-list"></div>
+      <div class="online-who"></div>
+      <ol class="online-log" aria-live="polite"></ol>
+      <form id="online-say" hidden><input id="online-text" maxlength="300" autocomplete="off" placeholder="Say something…" aria-label="Message" /></form>
+    </aside>
     <div id="scoreboard" hidden></div>
     <div id="results" hidden></div>
     <form id="join" hidden>
       <h2 id="join-title"></h2>
       <p id="join-sub"></p>
       <label>Nickname <input id="nickname" name="nickname" maxlength="20" autocomplete="nickname" required /></label>
-      <label id="code-row">Friend's room code <input id="room-code" name="room-code" maxlength="4" autocomplete="off" placeholder="Leave empty to start a new room" /></label>
       <label id="password-row">Server password <input id="password" name="password" type="password" autocomplete="current-password" /></label>
+      <button type="submit" id="join-go" data-intent="host"></button>
+      <div id="code-row" class="row">
+        <input id="room-code" name="room-code" maxlength="4" autocomplete="off" placeholder="Room code" aria-label="Friend's room code" />
+        <button type="submit" data-intent="join" class="ghost">Join room</button>
+      </div>
       <p id="join-error" role="alert"></p>
-      <button type="submit" id="join-go"></button>
       <button type="button" id="join-back" class="ghost">Back</button>
     </form>
     <script type="module" src="/src/main.ts"></script>

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, MUTATOR_IDS, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
+import { MSG, MUTATOR_IDS, ONLINE, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { NodeIO } from '@gltf-transform/core';
@@ -23,6 +23,26 @@ beforeAll(async () => { await server.listen(port); });
 afterAll(async () => { await server.gracefullyShutdown(false); });
 
 describe('server', () => {
+  it('lists online players and relays direct chat only to the named player', async () => {
+    const a = await new Client(url).joinOrCreate(ONLINE.room, { nickname: 'Ann' });
+    const b = await new Client(url).joinOrCreate(ONLINE.room, { nickname: 'Bob' });
+    const c = await new Client(url).joinOrCreate(ONLINE.room, { nickname: 'Cat' });
+    expect(b.roomId).toBe(a.roomId);
+    await until(() => a.state.users.size === 3);
+    const got: Record<string, unknown[]> = { b: [], c: [] };
+    b.onMessage(ONLINE.chat, (m) => got.b!.push(m));
+    c.onMessage(ONLINE.chat, (m) => got.c!.push(m));
+    a.send(ONLINE.chat, { to: b.sessionId, text: 'hi bob' });
+    a.send(ONLINE.chat, { to: a.sessionId, text: 'me' });
+    await until(() => got.b!.length === 1);
+    await wait(100);
+    expect(got.b).toEqual([{ from: a.sessionId, text: 'hi bob' }]);
+    expect(got.c).toEqual([]);
+    await c.leave();
+    await until(() => a.state.users.size === 2);
+    await a.leave(); await b.leave();
+  });
+
   it('answers the health check over IPv6 localhost', async () => {
     const res = await fetch(`http://[::1]:${port}/healthz`);
     expect(await res.json()).toMatchObject({ ok: true, rooms: expect.any(Number), players: expect.any(Number) });

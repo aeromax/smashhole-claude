@@ -149,3 +149,37 @@ meter { flex: 1; height: 14px; }
 #settings .note { margin: 0; font-size: 12px; opacity: .6; }
 #debug .bad { color: #ff7b6b; }
 #debug { white-space: pre; }
+
+/* ---- Online players (multiplayer) ---------------------------------------- */
+#online-btn { position: fixed; top: 14px; right: 60px; z-index: 62; height: 38px; padding: 0 12px; }
+#online { position: fixed; top: 60px; right: 14px; z-index: 61; width: 280px; max-height: calc(100vh - 140px); display: grid; gap: 10px; padding: 14px; border-radius: 14px;
+  background: var(--panel); border: 1px solid var(--edge); color: #fff; font-size: 14px; overflow: auto; }
+#online ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+#online ul button { padding: 5px 10px; }
+#online h3 { margin: 0; font-size: 16px; }
+#online p { margin: 0; }
+#online .dim { opacity: 0.7; font-size: 12px; }
+.online-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 200px; overflow: auto; }
+.online-log:empty { display: none; }
+.online-log li { justify-self: start; max-width: 85%; padding: 5px 9px; border-radius: 10px; background: #ffffff18; overflow-wrap: anywhere; }
+.online-log li.me { justify-self: end; background: var(--accent); }
+#online-say input { width: 100%; box-sizing: border-box; }
+
+/* ---- Car gallery ------------------------------------------------------------ */
+#gallery { position: fixed; inset: 0; margin: auto; z-index: 70; width: min(640px, calc(100vw - 24px)); height: fit-content; max-height: calc(100vh - 24px); overflow: auto; backdrop-filter: blur(8px);
+  display: grid; gap: 12px; padding: 22px; border-radius: 16px; background: #0d1016f5; border: 1px solid var(--edge); box-shadow: 0 30px 80px #000a; color: #fff; }
+#gallery h2 { margin: 0; font-size: 26px; font-weight: 900; font-style: italic; text-transform: uppercase; }
+#gallery .stage { display: flex; align-items: center; gap: 8px; }
+#gallery canvas { flex: 1; min-width: 0; width: 100%; aspect-ratio: 56 / 30; border-radius: 12px; background: radial-gradient(ellipse at 50% 70%, #ffffff22, #0000 70%); }
+#gallery .flip { font-size: 32px; padding: 6px 14px; line-height: 1; }
+#gallery h3 { margin: 0; font-size: 22px; }
+#gallery h3 small { font-size: 13px; opacity: 0.6; font-weight: 600; }
+#gallery .blurb { margin: 0; opacity: 0.8; }
+#gallery .card { display: grid; gap: 8px; }
+#gallery .nums { display: flex; gap: 24px; }
+#gallery .nums div { display: grid; }
+#gallery .nums b { font-size: 24px; }
+#gallery .nums span { font-size: 12px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.06em; }
+#gallery .stat { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; font-size: 13px; }
+#gallery .bar { height: 10px; border-radius: 5px; background: #ffffff18; overflow: hidden; }
+#gallery .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }

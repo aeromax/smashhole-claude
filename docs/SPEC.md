@@ -181,7 +181,7 @@ Cars drive on a ray-cast vehicle controller and crumple through a deterministic 
 
 **Impact detection**
 
-- Use Rapier contact force events on the local car. Impulse below `minImpulse` (config) is ignored. Above it, damage = `(impulse - minImpulse) * partMultiplier * car.toughness`.
+- Use Rapier contact force events on the local car. Impulse below `minImpulse` (config) is ignored. Above it, damage = `(impulse - minImpulse) * partMultiplier / car.toughness` (higher toughness = tougher car).
 - The part hit = the part whose mesh bounds contain the contact point (nearest part if none).
 - Scraping (sustained contact with low impulse) spawns sparks and scrape audio, no damage.
 

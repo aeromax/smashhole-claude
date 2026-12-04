@@ -183,3 +183,13 @@ export function decodeSnapshot(bytes: Uint8Array, offset = 0): CarSnapshot | nul
     suspension: [g(24), g(25), g(26), g(27)],
   };
 }
+
+/** The server-wide "who's online" room every multiplayer page joins, and its direct chat / call messages. */
+export const ONLINE = {
+  room: 'online',
+  chat: 'chat',      // client -> server { to, text }; server -> `to` { from, text }
+  call: 'call',      // client -> server { to }: server -> sender { token, url, with } (or { error }), -> `to` { from }
+  hangup: 'hangup',  // client -> server { to }; server -> `to` { from }: declined or hung up
+} as const;
+export const ChatSchema = z.object({ to: z.string().max(32), text: z.string().trim().min(1).max(300) });
+export const CallSchema = z.object({ to: z.string().max(32) });

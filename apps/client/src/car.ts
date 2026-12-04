@@ -133,7 +133,7 @@ export class Car {
     const engine = this.def.parts.find((p) => p.type === 'engine')!;
     return {
       carId: this.id, life: this.life, partId: engine.id, attackerId: null, localPoint: engine.zone!.center, localDir: [0, -1, 0],
-      magnitude: 0, impulse: D.minImpulse + damage / (D.damagePerImpulse * this.def.toughness * D.partMultiplier.engine), seed: 0,
+      magnitude: 0, impulse: D.minImpulse + (damage * this.def.toughness) / (D.damagePerImpulse * D.partMultiplier.engine), seed: 0,
     };
   }
 
@@ -170,7 +170,7 @@ export class Car {
       }
     }
 
-    const base = Math.max(0, ev.impulse - D.minImpulse) * D.damagePerImpulse * this.def.toughness;
+    const base = (Math.max(0, ev.impulse - D.minImpulse) * D.damagePerImpulse) / this.def.toughness; // higher toughness = less damage
     const spread = r * D.spreadRadiusFactor;
     const events: DamageEvent[] = [];
     for (const [id, d] of this.partDistances(ev.localPoint)) {
