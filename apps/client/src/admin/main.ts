@@ -12,6 +12,7 @@ import { initRapier } from '../sim/world.ts';
 import { endpoint } from '../net/session.ts';
 import { parseCarAsset } from '../carAsset.ts';
 import { TestBay } from './bay.ts';
+import { engineSounds } from '../audio.ts';
 import * as prep from './prep.ts';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(s: string) => document.querySelector<T>(s)!;
@@ -335,9 +336,10 @@ $('#show-colliders').onchange = () => drawExtras();
 // ---- Physics + paint + publish fields ----------------------------------------------------------------------------
 const fields: [string, keyof prep.Settings, 'n' | 's'][] = [
   ['#mass', 'mass', 'n'], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n'], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
-  ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
+  ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#enginesound', 'engineSound', 's'], ['#enginepitch', 'enginePitch', 'n'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
   ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'], ['#preset', 'preset', 's'],
 ];
+$('#enginesound').innerHTML = `<option value="">synth (generated)</option>${engineSounds.map((id) => `<option>${id}</option>`).join('')}`;
 function syncInputs() {
   for (const [sel, key] of fields) ($(sel) as HTMLInputElement).value = String(settings[key]);
   settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(v); });
@@ -350,7 +352,7 @@ for (const [sel, key, kind] of fields) {
     (settings as unknown as Record<string, unknown>)[key] = kind === 'n' ? Number(v) : v;
     if (key === 'preset') {
       const P = prep.PRESETS[settings.preset];
-      Object.assign(settings, { mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph });
+      Object.assign(settings, { mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph, engineSound: prep.PRESET_SOUND[settings.preset] });
       syncInputs();
     }
     if (key === 'hullCount') drawExtras();

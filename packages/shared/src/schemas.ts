@@ -299,6 +299,10 @@ export const CarDefSchema = z.object({
   topSpeedKph: positive,
   toughness: positive,
   horn: z.string(),
+  /** Recorded engine to use: a built-in car id with content/cars/<id>/engine/. Defaults to this car's own id; synth if neither has one. */
+  engineSound: z.string().optional(),
+  /** Playback-rate multiplier on the engine sound: below 1 is deeper and slower. */
+  enginePitch: z.number().min(0.5).max(2).optional(),
   paintColor: z.string(),
   /** Car Prep output: car.glb next to car.json, one node per part/wheel named in `node`. Without it, parts are boxes. */
   model: z.string().optional(),
