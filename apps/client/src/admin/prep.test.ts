@@ -14,6 +14,14 @@ async function load(id: string): Promise<Model> {
 const tags = (m: Model) => livePieces(m).map((p) => m.pieces[p]!.tag).filter(Boolean).sort();
 
 describe('Car Prep pipeline', () => {
+  it('leaves the paint slot empty when the only material is textured, so the car keeps its texture', () => {
+    const mesh = (mat: THREE.Material) => new THREE.Mesh(new THREE.BoxGeometry(), mat);
+    const tex = new THREE.MeshStandardMaterial({ name: 'Atlas', map: new THREE.Texture() });
+    expect(defaultSettings(importScene(mesh(tex))).paintMaterial).toBe('');
+    expect(defaultSettings(importScene(mesh(new THREE.MeshStandardMaterial({ name: 'Mat1' })))).paintMaterial).toBe('Mat1');
+    expect(defaultSettings(importScene(mesh(new THREE.MeshStandardMaterial({ name: 'CarPaint', map: new THREE.Texture() })))).paintMaterial).toBe('CarPaint');
+  });
+
   it('orients a +X, centimetre, single-mesh download to 4.5 m facing +Z, ground below the origin', async () => {
     const m = await load('sedan');
     autoOrient(m, 4.5);
