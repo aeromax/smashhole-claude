@@ -356,7 +356,14 @@ export const MapDefSchema = z.object({
   /** Flat open maps (Suburbia, Stunt Quarry): a square ground plane this wide. */
   ground: z.object({ size: positive, color: z.string() }).optional(),
   /** Static blockout geometry: houses, roads, the loop, half-pipe, quarry walls. rot is XYZ Euler radians. */
-  blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true) })).default([]),
+  blocks: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), color: z.string().default('#888888'), solid: z.boolean().default(true), visible: z.boolean().default(true), friction: z.number().default(0.8) })).default([]),
+  // Baked from a Blender map by tools/blender/import-map.ts (docs/MAPS.md). World space, flat x,y,z lists.
+  /** Static convex-hull colliders (COL_ nodes). */
+  hulls: z.array(z.object({ points: z.array(z.number()).min(12), friction: z.number().default(0.8) })).default([]),
+  /** Static triangle-mesh colliders (COLMESH_ and SOLID_ nodes). */
+  trimeshes: z.array(z.object({ vertices: z.array(z.number()), indices: z.array(z.number().int().min(0)), friction: z.number().default(0.8) })).default([]),
+  /** Boxes that hurt a car whose centre is inside: `damage` per second to the engine, or `kill` wrecks it outright. */
+  hazards: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), damage: z.number().min(0).default(0), kill: z.boolean().default(false), cause: z.enum(['crash', 'fire', 'fall']).default('crash') })).default([]),
   props: z.array(PropPlacementSchema).default([]),
   /** Taxi from Hell: where passengers wait and where they want to go. */
   taxi: z.object({ pickups: z.array(vec3).min(2), dropoffs: z.array(vec3).min(2) }).optional(),

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { MapDef } from '@smashhole/shared';
 import { arenaBoxes, eulerQuat, plateSegments, rampPoints } from '../sim/layout.ts';
 import { HAY_BALE } from '../sim/world.ts';
@@ -66,9 +68,28 @@ export function createScene(renderer: THREE.WebGLRenderer) {
   return { scene, sun };
 }
 
+const mapModels = import.meta.glob('../../../../content/maps/*/map.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+/** Marker, collider and hazard nodes from Blender (docs/MAPS.md): not drawn. userData.name is the unsanitised glTF name. */
+const HIDDEN = /^(SPAWN|PROP|COLMESH|COLBOX|COL|CENTER|TAXI_PICKUP|TAXI_DROPOFF|HAZARD)(_|\.|$)/;
+
+/** A Blender-built map's visual model, added to `group` once it has loaded. */
+function loadMapModel(group: THREE.Group, url: string) {
+  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(({ scene }) => {
+    const hidden: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (HIDDEN.test(String(o.userData.name ?? ''))) hidden.push(o);
+      else if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
+    });
+    for (const o of hidden) o.removeFromParent();
+    group.add(scene);
+  }, (e: unknown) => console.error('map model failed to load', url, e));
+}
+
 /** Everything that belongs to one map, in one group so switching maps is remove + build. */
 export function buildMapView(map: MapDef) {
   const scene = new THREE.Group();
+  const model = mapModels[`../../../../content/maps/${map.id}/map.glb`];
+  if (model) loadMapModel(scene, model);
   const rings: THREE.Mesh[] = [];
   if (map.plate) buildPlate(scene, map, rings);
   buildRamps(scene, map);
@@ -169,10 +190,11 @@ function buildGround(scene: THREE.Group, map: MapDef) {
   beyond.rotation.x = -Math.PI / 2;
   beyond.position.y = -0.05;
   scene.add(beyond);
-  if (!map.blocks.length) return;
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ roughness: 0.85 }), map.blocks.length);
+  const blocks = map.blocks.filter((b) => b.visible);
+  if (!blocks.length) return;
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ roughness: 0.85 }), blocks.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color();
-  map.blocks.forEach((b, i) => {
+  blocks.forEach((b, i) => {
     m4.compose(new THREE.Vector3(...b.center), q.copy(eulerQuat(b.rot)), new THREE.Vector3(...b.half));
     mesh.setMatrixAt(i, m4);
     mesh.setColorAt(i, color.set(b.color));

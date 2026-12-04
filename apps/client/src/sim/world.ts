@@ -24,7 +24,14 @@ export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   const floor = map.arena ? 300 : map.ground ? map.ground.size / 2 : 0;
   if (floor) world.createCollider(R.ColliderDesc.cuboid(floor, 0.5, floor).setTranslation(0, -0.5, 0).setFriction(1), ground);
   for (const b of map.blocks) {
-    if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(0.8), ground);
+    if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(b.friction), ground);
+  }
+  for (const t of map.trimeshes) {
+    world.createCollider(R.ColliderDesc.trimesh(new Float32Array(t.vertices), new Uint32Array(t.indices), R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(t.friction), ground);
+  }
+  for (const h of map.hulls) {
+    const hull = R.ColliderDesc.convexHull(new Float32Array(h.points));
+    if (hull) world.createCollider(hull.setFriction(h.friction), ground); // flat or degenerate hulls are skipped
   }
   for (const b of map.arena ? arenaBoxes(map) : []) {
     world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(yawQuat(b.yaw)).setFriction(0.4), ground);

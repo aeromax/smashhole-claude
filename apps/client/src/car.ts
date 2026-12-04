@@ -128,7 +128,7 @@ export class Car {
     };
   }
 
-  /** Fire-wall burn as an impact event with no dent, so every client applies the same engine damage. */
+  /** Fire-wall and map-hazard damage as an impact event with no dent, so every client applies the same engine damage. */
   fireImpact(damage: number): ImpactEvent {
     const engine = this.def.parts.find((p) => p.type === 'engine')!;
     return {

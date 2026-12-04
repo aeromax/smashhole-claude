@@ -17,6 +17,7 @@
     "cars:sources": "node scripts/source-cars.ts",
     "cars:build": "CARS_DIR=content/cars playwright test e2e/ship-cars.spec.ts",
     "maps:build": "node scripts/build-maps.ts",
+    "map:import": "node tools/blender/import-map.ts",
     "props:build": "node scripts/build-props.ts",
     "fracture": "node tools/fracture/index.ts",
     "soak": "node apps/server/src/soak/run.ts",

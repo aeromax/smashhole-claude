@@ -9,7 +9,7 @@ import { CarCamera } from './camera.ts';
 import { pollInput, type FrameInput } from './input.ts';
 import { GameAudio } from './audio.ts';
 import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
-import { yawQuat } from './sim/layout.ts';
+import { hazardAt, yawQuat } from './sim/layout.ts';
 import { ModeView } from './vfx/modeView.ts';
 import { NO_INPUT, rotate, type DriveInput } from './sim/vehicle.ts';
 import { Car, type GameCtx } from './car.ts';
@@ -167,8 +167,8 @@ interface Remote { id: string; buffer: SnapshotBuffer; car?: Car; pending: Impac
 const remotes = new Map<string, Remote>();
 let offlineRespawn = -1;
 /** What a page owes the room for each car it drives (its own, its bots): one wreck report per life, snapshots, health, fire-wall burns. */
-interface Duty { wreckSentFor: number; sendIn: number; hpIn: number; burnIn: number; seq: number }
-const newDuty = (): Duty => ({ wreckSentFor: -1, sendIn: 0, hpIn: 0, burnIn: 0, seq: 0 });
+interface Duty { wreckSentFor: number; sendIn: number; hpIn: number; burnIn: number; hazardIn: number; seq: number }
+const newDuty = (): Duty => ({ wreckSentFor: -1, sendIn: 0, hpIn: 0, burnIn: 0, hazardIn: 0, seq: 0 });
 const duty = newDuty();
 type Hit = { impulse: number; point: THREE.Vector3; dir: THREE.Vector3; attacker: string | null };
 /** Computer drivers this page simulates (host only). Each has its own connection, so to the server it's just another player. */
@@ -645,11 +645,21 @@ function botContact(bot: Bot, c1: Parameters<typeof world.contactPair>[0], c2: P
   bot.best = { impulse, point: contactPoint(c1, c2, c), dir: new THREE.Vector3().copy(fdir), attacker };
 }
 
-/** Per frame for a car this page drives: falls, the one wreck report per life, snapshots, health, the Derby fire wall. */
+/** Per frame for a car this page drives: falls, map hazards, the one wreck report per life, snapshots, health, the Derby fire wall. */
 function carDuties(c: Car, d: Duty, conn: Room | undefined, slot: number, brake: number, st: ui.MatchView | undefined, realDt: number) {
   if (c.vehicle.position[1] < map.killY && !c.wrecked) {
     if (!respawning(st)) c.wreck('fall');
     else { const s = spawnFor(slot); c.vehicle.place(s.position, s.yaw); c.snapshot(); c.snapshot(); }
+  }
+  // Map hazards (docs/MAPS.md): kill boxes wreck at once, damage boxes hurt the engine twice a second.
+  const hazard = c.wrecked ? undefined : hazardAt(map.hazards, c.vehicle.position);
+  d.hazardIn -= realDt;
+  if (hazard?.kill) c.wreck(hazard.cause);
+  else if (hazard && d.hazardIn <= 0) {
+    d.hazardIn = 0.5;
+    const ev = c.fireImpact(hazard.damage * 0.5);
+    c.applyImpact(ev);
+    conn?.send(MSG.impact, ev);
   }
   if (c.wrecked && d.wreckSentFor !== c.life) { d.wreckSentFor = c.life; conn?.send(MSG.wrecked, { life: c.life, cause: c.wreckCause ?? 'crash' }); }
   // Snapshots at 30 Hz.
