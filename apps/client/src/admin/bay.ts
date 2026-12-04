@@ -5,6 +5,7 @@ import { buildMapPhysics, createWorld, type Rapier } from '../sim/world.ts';
 import { CarCamera } from '../camera.ts';
 import { pollInput } from '../input.ts';
 import { GameAudio } from '../audio.ts';
+import { endpoint } from '../net/session.ts';
 import { Effects } from '../vfx/effects.ts';
 import { Debris } from '../debris.ts';
 import { Car, type GameCtx } from '../car.ts';
@@ -23,7 +24,7 @@ export class TestBay {
   readonly scene: THREE.Scene;
   readonly cam = new CarCamera();
   car?: Car;
-  private readonly ctx: GameCtx;
+  readonly ctx: GameCtx;
   private readonly queue: InstanceType<Rapier['EventQueue']>;
   private readonly effects: Effects;
   private acc = 0;
@@ -37,7 +38,7 @@ export class TestBay {
     buildMapPhysics(R, world, BAY);
     scene.add(buildMapView(BAY).group);
     this.effects = new Effects(scene);
-    const audio = new GameAudio();
+    const audio = new GameAudio(endpoint);
     addEventListener('pointerdown', () => audio.start(), { once: true });
     this.ctx = { R, world, scene, effects: this.effects, audio, debris: new Debris(world, scene) };
     this.queue = new R.EventQueue(true);

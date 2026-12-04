@@ -62,7 +62,7 @@ const [R, garage, propAssets] = await Promise.all([
 const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? '') ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
 const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
 const world = createWorld(R, physicsConfig);
-const audio = new GameAudio();
+const audio = new GameAudio(endpoint);
 const effects = new Effects(arena.scene);
 const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
 const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall

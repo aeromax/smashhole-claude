@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { CarDefSchema } from '@smashhole/shared';
-import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importCar, importScene, livePieces, merge, newPiece, wheelCenterAt, type Model } from './prep.ts';
+import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importCar, importScene, livePieces, merge, newPiece, trisOf, wheelCenterAt, type Model } from './prep.ts';
 
 async function load(id: string): Promise<Model> {
   const buf = readFileSync(new URL(`../../../../content/sources/${id}.glb`, import.meta.url));
@@ -39,6 +39,18 @@ describe('Car Prep pipeline', () => {
     expect(fl.center.x).toBeGreaterThan(0); // +x is the car's left
     expect(fl.center.z).toBeGreaterThan(0);
     expect(fl.radius).toBeCloseTo(0.33, 1);
+  });
+
+  it('a car-length piece tagged wheel (an "Underbody & Wheel Arches" mesh) is untagged, not merged into every wheel', async () => {
+    const m = await load('shitbox');
+    autoOrient(m, 3.9);
+    autoSplit(m);
+    autoTag(m);
+    const shell = livePieces(m).reduce((a, b) => (trisOf(m, a).length > trisOf(m, b).length ? a : b));
+    m.pieces[shell]!.tag = 'wheel';
+    const ws = detectWheels(m);
+    expect(ws.map((w) => w.id).sort()).toEqual(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']);
+    expect(m.pieces[shell]!.tag).toBe('');
   });
 
   it('builds a valid car.json with hull colliders and a mesh per part; untagged shell becomes body panels', async () => {

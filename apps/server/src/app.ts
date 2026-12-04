@@ -6,7 +6,7 @@ import { WebSocketTransport } from '@colyseus/ws-transport';
 import { CUES, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 import { voiceEnv } from './voice.ts';
-import { carModelPath, isAdmin, listCars, publishCar } from './cars.ts';
+import { carModelPath, enginePath, isAdmin, listCars, listEngines, publishCar, saveEngine } from './cars.ts';
 
 const announcerDir = fileURLToPath(new URL('../../../content/packs/announcer', import.meta.url));
 const CLIP = /^[\w. -]+\.(ogg|mp3|wav)$/i;
@@ -39,6 +39,11 @@ export function createServer() {
       app.get('/api/config', (_req, res) => { res.json({ passwordRequired: Boolean(process.env.SERVER_PASSWORD), voice: Boolean(voiceEnv()) }); });
       app.get('/api/cars', (_req, res) => { res.json(listCars()); });
       app.get('/api/announcer', (_req, res) => { res.json(announcerClips()); });
+      app.get('/api/engines', (_req, res) => { res.json(listEngines()); });
+      app.get('/content/cars/:id/engine/:file', (req, res) => {
+        const file = enginePath(req.params.id, req.params.file);
+        if (file) res.sendFile(file, { dotfiles: 'allow' }); else res.sendStatus(404);
+      });
       app.get('/content/packs/announcer/:cue/:file', (req, res) => {
         const cue = (CUES as readonly string[]).find((c) => c === req.params.cue);
         const file = req.params.file;
@@ -66,6 +71,11 @@ export function createServer() {
       app.post('/api/admin/login', admin, (_req, res) => { res.sendStatus(204); });
       app.post('/api/admin/cars', admin, express.raw({ type: 'model/gltf-binary', limit: '100mb' }), async (req, res) => {
         try { res.json(await publishCar(new Uint8Array(req.body as Buffer))); } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : String(e) }); }
+      });
+      app.post('/api/admin/engines/:id/:bank', admin, express.raw({ type: 'application/octet-stream', limit: '20mb' }), (req, res) => {
+        const bank = req.params.bank;
+        if (bank !== 'engine' && bank !== 'exhaust') { res.status(404).json({ error: 'Bank is engine or exhaust' }); return; }
+        try { res.json(saveEngine(String(req.params.id), bank, new Uint8Array(req.body as Buffer))); } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : String(e) }); }
       });
       // Production: serve the built client from the same origin. In dev, Vite serves it.
       if (existsSync(clientDist)) {

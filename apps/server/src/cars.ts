@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { CarDefSchema, type CarDef } from '@smashhole/shared';
+import { parseEsgx, wav } from './esgx.ts';
 
 const builtIn = fileURLToPath(new URL('../../../content/cars', import.meta.url));
 /** Where Car Prep publishes. In production point CARS_DIR at a persistent volume so published cars survive redeploys. */
@@ -35,6 +36,38 @@ export function listCars() {
 export function carModelPath(id: string) {
   if (!/^[a-z0-9-]+$/.test(id)) return null;
   return dirs().reverse().map((d) => `${d}/${id}/car.glb`).find(existsSync) ?? null;
+}
+
+const ID = /^[a-z0-9-]+$/;
+/** Recorded engines a car can use (`engineSound`): every content dir's <id>/engine/engine.json. */
+export function listEngines() {
+  return [...new Set(dirs().flatMap((d) => (existsSync(d) ? readdirSync(d) : []).filter((id) => existsSync(`${d}/${id}/engine/engine.json`))))].sort();
+}
+
+/** Path of one engine-bank file, published dir first. */
+export function enginePath(id: string, file: string) {
+  if (!ID.test(id) || !/^((engine|exhaust)_\d+\.wav|engine\.json)$/.test(file)) return null;
+  return dirs().reverse().map((d) => `${d}/${id}/engine/${file}`).find(existsSync) ?? null;
+}
+
+/**
+ * Car Prep upload: decode a GT .esgx into <publishDir>/<id>/engine/<bank>_<rpm>.wav and list them in engine.json,
+ * replacing that bank's previous layers. Returns the manifest.
+ */
+export function saveEngine(id: string, bank: 'engine' | 'exhaust', esgx: Uint8Array) {
+  if (!ID.test(id)) throw new Error('Sound name: lowercase letters, digits and dashes only');
+  const layers = parseEsgx(esgx);
+  const dir = `${publishDir()}/${id}/engine`, manifest = `${dir}/engine.json`;
+  mkdirSync(dir, { recursive: true });
+  for (const f of readdirSync(dir)) if (f.startsWith(`${bank}_`)) unlinkSync(`${dir}/${f}`);
+  const man = (existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : { source: 'upload' }) as Record<string, unknown>;
+  man[bank] = layers.map((l) => {
+    const file = `${bank}_${l.rpm}.wav`;
+    writeFileSync(`${dir}/${file}`, wav(l.pcm, l.rate));
+    return { file, rpm: l.rpm, loop: l.loop.map((s) => Math.round(s * 1e5) / 1e5) };
+  });
+  writeFileSync(manifest, `${JSON.stringify(man, null, 1)}\n`);
+  return man;
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest();

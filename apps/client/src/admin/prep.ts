@@ -254,7 +254,8 @@ type TagType = (typeof TAG_TYPES)[number];
 export const typeOf = (tag: string) => tag.replace(/_.*$/, '').replace(/\d+$/, '') as TagType | '';
 
 const NAME_RULES: [RegExp, TagType][] = [
-  [/wheel|tire|tyre|\brim\b|rims|hubcap/i, 'wheel'],
+  // "Wheel Arches", "wheel well", "wheelhouse" are bodywork, not wheels.
+  [/(?<!steering[\s_]?)wheel(?![\s_]*(arch|well|house|bay))|tire|tyre|\brim\b|rims|hubcap/i, 'wheel'],
   [/glass|window|windshield|windscreen/i, 'glass'],
   [/light|lamp|indicator|blinker/i, 'light'],
   [/door/i, 'door'],
@@ -333,7 +334,15 @@ export interface WheelInfo { piece: number; id: string; center: THREE.Vector3; r
  * wheel_FL/FR, wheel_RL/RR, wheel_RL2/RR2 (front first; +x is left).
  */
 export function detectWheels(m: Model): WheelInfo[] {
+  const car = bounds(m).getSize(new THREE.Vector3());
   let ws = livePieces(m).filter((p) => typeOf(m.pieces[p]!.tag) === 'wheel').map((p) => ({ p, b: bounds(m, trisOf(m, p)) }));
+  // Something far bigger than a wheel (a whole underbody tagged by name) would swallow every wheel it touches: untag it.
+  ws = ws.filter(({ p, b }) => {
+    const s = b.getSize(new THREE.Vector3());
+    if (s.z < 0.4 * car.z && s.y < 0.75 * car.y) return true; // not x: one piece may hold a whole axle
+    m.pieces[p]!.tag = '';
+    return false;
+  });
   for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) {
     if (!ws[i]!.b.clone().expandByScalar(0.04).intersectsBox(ws[j]!.b)) continue; // rims sit just outside the tyre
     merge(m, ws[i]!.p, [ws[j]!.p]);
