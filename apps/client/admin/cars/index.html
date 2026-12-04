@@ -59,7 +59,7 @@
       <div class="body">
         <label>Model (.glb, .gltf, .fbx) <input id="file" type="file" accept=".glb,.gltf,.fbx" /></label>
         <div class="row"><label style="flex:1">Or edit a garage car <select id="garage" aria-label="Garage car"><option value="">…</option></select></label><button id="edit">Edit</button></div>
-        <label>Target length (m) <input id="length" type="number" value="4.5" step="0.1" min="2" max="14" /></label>
+        <label>Target length (ft) <input id="length" type="number" value="14.8" step="0.5" min="6.5" max="46" /></label>
         <div class="row">
           <button id="orient">Auto-orient</button><button id="turn">Turn around</button>
           <button id="rot-x">Tip 90° (X)</button><button id="rot-z">Roll 90° (Z)</button>
@@ -83,7 +83,7 @@
           <button data-tool="select" aria-pressed="true">Select</button><button data-tool="brush" aria-pressed="false">Brush</button>
           <button data-tool="box" aria-pressed="false">Box</button><button data-tool="orbit" aria-pressed="false">Orbit only</button>
         </div>
-        <label>Brush radius (m) <input id="brush" type="range" min="0.03" max="0.6" step="0.01" value="0.15" /></label>
+        <label>Brush size <input id="brush" type="range" min="0.03" max="0.6" step="0.01" value="0.15" /></label>
         <div class="row"><button id="grow">Grow</button><button id="shrink">Shrink</button><button id="clear">Clear</button><span id="selcount" class="hint">0 triangles</span></div>
         <div class="row"><select id="newtag" aria-label="New part type"></select><button id="makepart">Make part from selection</button></div>
         <div class="hint">Select: click pieces (shift adds). Brush / Box: pick triangles, shift removes; Box takes front-facing ones only. Make part uses the painted triangles, or the selected pieces if nothing is painted.</div>
@@ -100,13 +100,13 @@
       <summary><span class="n">5</span>Physics</summary>
       <div class="body">
         <label>Preset <select id="preset"></select></label>
-        <label>Mass (kg) <input id="mass" type="number" step="10" min="300" max="20000" /></label>
+        <label>Mass (lb) <input id="mass" type="number" step="20" min="660" max="44000" /></label>
         <label>Drivetrain <select id="drivetrain"><option>FWD</option><option>RWD</option><option>AWD</option></select></label>
-        <label>Top speed (km/h) <input id="topspeed" type="number" step="5" min="40" max="400" /></label>
+        <label>Top speed (mph) <input id="topspeed" type="number" step="5" min="25" max="250" /></label>
         <label>Toughness <input id="toughness" type="number" step="0.05" min="0.2" max="5" /></label>
         <label>Engine <select id="engine"><option value="front">Front</option><option value="mid">Mid</option><option value="rear">Rear</option></select></label>
         <label>Collider hulls <input id="hulls" type="number" min="3" max="6" value="4" /></label>
-        <div class="row"><span>Centre of mass</span><input id="com-x" type="number" step="0.05" aria-label="Centre of mass x" /><input id="com-y" type="number" step="0.05" aria-label="Centre of mass y" /><input id="com-z" type="number" step="0.05" aria-label="Centre of mass z" /></div>
+        <div class="row"><span>Centre of mass (in)</span><input id="com-x" type="number" step="0.5" aria-label="Centre of mass x" /><input id="com-y" type="number" step="0.5" aria-label="Centre of mass y" /><input id="com-z" type="number" step="0.5" aria-label="Centre of mass z" /></div>
         <div class="row"><label style="gap:4px"><input id="show-colliders" type="checkbox" /> Show colliders &amp; centre of mass (drag it)</label></div>
         <label>Horn <select id="horn"><option>default</option><option>clown</option><option>trombone</option><option>cucaracha</option><option>fart</option></select></label>
         <label>Engine sound <select id="enginesound"></select></label>
