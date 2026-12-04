@@ -3,7 +3,15 @@ import { controlsConfig, graphicsConfig, type QualityName } from '@smashhole/sha
 export const BUSES = ['sfx', 'engine', 'announcer', 'voice'] as const;
 export type Bus = (typeof BUSES)[number];
 export type Action = keyof typeof controlsConfig.keys;
-export interface Settings { quality: 'auto' | QualityName; volumes: Record<Bus, number> }
+export type Units = 'metric' | 'imperial';
+export interface Settings { quality: 'auto' | QualityName; volumes: Record<Bus, number>; units: Units }
+
+/** Display-only conversion: everything in the game stays SI, only what's shown changes. */
+export const speedUnit = (u: Units) => (u === 'imperial' ? 'mph' : 'km/h');
+export const showSpeed = (metresPerSecond: number, u: Units) => Math.round(Math.abs(metresPerSecond) * (u === 'imperial' ? 2.236936 : 3.6));
+/** A value tagged with a unit (awards use 'm', 's', '$', ''): only metres change, to feet. */
+export const showAmount = (value: number, unit: string, u: Units): [number, string] =>
+  unit === 'm' && u === 'imperial' ? [Math.round(value * 32.8084) / 10, 'ft'] : [value, unit];
 
 /** The actions a player can rebind (the rest are fixed: debug, spectate arrows, soundboard digits). */
 export const REBINDABLE: [Action, string][] = [
@@ -12,17 +20,17 @@ export const REBINDABLE: [Action, string][] = [
 ];
 
 const KEY = 'settings', KEYS = 'bindings', AUTO = 'autoQuality';
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 } };
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 }, units: 'metric' };
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const parse = (raw: string | null): unknown => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
 const isQuality = (v: unknown): v is QualityName => typeof v === 'string' && (graphicsConfig.order as readonly string[]).includes(v);
 
 /** Never throws: anything unreadable or out of range falls back to the default for that field. */
 export function loadSettings(store: Store = localStorage): Settings {
-  const raw = parse(store.getItem(KEY)) as { quality?: unknown; volumes?: Record<string, unknown> } | undefined;
+  const raw = parse(store.getItem(KEY)) as { quality?: unknown; volumes?: Record<string, unknown>; units?: unknown } | undefined;
   const volumes = { ...DEFAULT_SETTINGS.volumes };
   for (const b of BUSES) { const v = raw?.volumes?.[b]; if (typeof v === 'number' && Number.isFinite(v)) volumes[b] = Math.min(1.5, Math.max(0, v)); }
-  return { quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes };
+  return { quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes, units: raw?.units === 'imperial' ? 'imperial' : 'metric' };
 }
 export const saveSettings = (s: Settings, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(s));
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { controlsConfig } from '@smashhole/shared';
-import { DEFAULT_SETTINGS, loadBindings, loadSettings, resetBindings, saveAutoQuality, saveBinding, saveSettings, savedAutoQuality } from './settings.ts';
+import { DEFAULT_SETTINGS, loadBindings, showAmount, showSpeed, speedUnit, loadSettings, resetBindings, saveAutoQuality, saveBinding, saveSettings, savedAutoQuality } from './settings.ts';
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }; };
 
@@ -8,15 +8,15 @@ describe('settings', () => {
   it('defaults when nothing is stored, and round-trips what is', () => {
     const s = mem();
     expect(loadSettings(s)).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ quality: 'medium', volumes: { sfx: 0.5, engine: 0, announcer: 1, voice: 1.2 } }, s);
-    expect(loadSettings(s)).toEqual({ quality: 'medium', volumes: { sfx: 0.5, engine: 0, announcer: 1, voice: 1.2 } });
+    saveSettings({ quality: 'medium', volumes: { sfx: 0.5, engine: 0, announcer: 1, voice: 1.2 }, units: 'imperial' }, s);
+    expect(loadSettings(s)).toEqual({ quality: 'medium', volumes: { sfx: 0.5, engine: 0, announcer: 1, voice: 1.2 }, units: 'imperial' });
   });
   it('shrugs off garbage and clamps volumes', () => {
     const s = mem();
     s.setItem('settings', '{not json');
     expect(loadSettings(s)).toEqual(DEFAULT_SETTINGS);
-    s.setItem('settings', JSON.stringify({ quality: 'ludicrous', volumes: { sfx: 99, engine: -4, announcer: 'loud', voice: null } }));
-    expect(loadSettings(s)).toEqual({ quality: 'auto', volumes: { sfx: 1.5, engine: 0, announcer: 1, voice: 1 } });
+    s.setItem('settings', JSON.stringify({ quality: 'ludicrous', volumes: { sfx: 99, engine: -4, announcer: 'loud', voice: null }, units: 'furlongs' }));
+    expect(loadSettings(s)).toEqual({ quality: 'auto', volumes: { sfx: 1.5, engine: 0, announcer: 1, voice: 1 }, units: 'metric' });
   });
   it('remembers the benchmark result and ignores a bogus one', () => {
     const s = mem();
@@ -24,6 +24,16 @@ describe('settings', () => {
     saveAutoQuality('high', s); expect(savedAutoQuality(s)).toBe('high');
     s.setItem('autoQuality', 'nope'); expect(savedAutoQuality(s)).toBeUndefined();
     saveAutoQuality(undefined, s); expect(s.getItem('autoQuality')).toBeNull();
+  });
+});
+
+describe('units', () => {
+  it('converts SI for display only', () => {
+    expect([showSpeed(-25, 'metric'), speedUnit('metric')]).toEqual([90, 'km/h']);
+    expect([showSpeed(25, 'imperial'), speedUnit('imperial')]).toEqual([56, 'mph']);
+    expect(showAmount(12.5, 'm', 'metric')).toEqual([12.5, 'm']);
+    expect(showAmount(12.5, 'm', 'imperial')).toEqual([41, 'ft']);
+    expect(showAmount(3.2, 's', 'imperial')).toEqual([3.2, 's']);
   });
 });
 
