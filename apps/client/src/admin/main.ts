@@ -143,7 +143,7 @@ function opened(root: THREE.Object3D, label: string) {
   wrapper.clear(); wrapper.add(root);
   wheels = prep.detectWheels(model!);
   selected.clear(); paint.clear(); neighbours = null; placing = null; moving = null;
-  $('#paintmat').innerHTML = model!.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  $('#paintmat').innerHTML = `<option value="">None: keep the model's own materials</option>` + model!.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#drop').hidden = true;
   geometryChanged();
   syncInputs();

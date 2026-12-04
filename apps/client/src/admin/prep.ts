@@ -460,8 +460,10 @@ function bodyRegion(m: Model, t: number, car: THREE.Box3) {
 }
 
 export function defaultSettings(m: Model, preset: PresetName = 'Sedan'): Settings {
-  const paint = m.materials.find((x) => /paint|body|carpaint|exterior/i.test(x.name))
-    ?? m.materials[[...m.triMat].reduce((acc, k) => { acc[k] = (acc[k] ?? 0) + 1; return acc; }, [] as number[]).reduce((best, c, i, a) => (c > (a[best] ?? 0) ? i : best), 0)];
+  // A material named like paint wins. Otherwise the most-used material, unless it carries a texture: then it's
+  // probably the whole car's texture atlas, and painting it would turn the car one solid colour.
+  const used = m.materials[[...m.triMat].reduce((acc, k) => { acc[k] = (acc[k] ?? 0) + 1; return acc; }, [] as number[]).reduce((best, c, i, a) => (c > (a[best] ?? 0) ? i : best), 0)];
+  const paint = m.materials.find((x) => /paint|body|carpaint|exterior/i.test(x.name)) ?? ((used as THREE.MeshStandardMaterial | undefined)?.map ? undefined : used);
   const P = PRESETS[preset];
   return {
     id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude', preset,
