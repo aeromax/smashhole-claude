@@ -1,4 +1,6 @@
 import { MODES, MUTATOR_IDS, maps, modesConfig, mutatorsConfig, names, pickLine, type Line, type ModeId, type MutatorId, type Rating, type ResultsMsg } from '@smashhole/shared';
+import { showAmount } from './settings.ts';
+import { currentUnits } from './settingsUi.ts';
 
 // Plain-DOM screens. Every player-supplied string goes through esc().
 
@@ -186,7 +188,7 @@ export function renderResults(st: MatchView, me: string, res?: ResultsMsg, again
   const bills = res ? [...(mine ? [mine] : []), ...res.bills.filter((b) => b.id !== me)] : [];
   // Static between score changes, so the replay canvas survives the per-frame call; the countdown is a separate node.
   setHtml(el, `<h2>${win ? `${esc(win.nickname)} wins the ${esc(names.mainEvent)}` : 'Results'}</h2>${table(st, me)}
-    ${res?.awards.length ? `<h3>Awards</h3><ul class="awards">${res.awards.map((a) => `<li><span class="dot" style="background:${esc(a.color)}"></span><b>${esc(a.name)}</b> · ${esc(a.nickname)} <small>(${esc(String(a.value))} ${esc(a.unit)})</small><br><i>${esc(a.blurb)}</i></li>`).join('')}</ul>` : ''}
+    ${res?.awards.length ? `<h3>Awards</h3><ul class="awards">${res.awards.map((a) => `<li><span class="dot" style="background:${esc(a.color)}"></span><b>${esc(a.name)}</b> · ${esc(a.nickname)} <small>(${esc(showAmount(a.value, a.unit, currentUnits()).join(' '))})</small><br><i>${esc(a.blurb)}</i></li>`).join('')}</ul>` : ''}
     ${bills.length ? `<h3>Repair bills</h3><div class="bills">${bills.map((b) => `<div class="bill ${b.id === me ? 'me' : ''}"><h4>${esc(b.nickname)}</h4><ul>${b.lines.map((l) => `<li><span>${esc(l.text)}</span><span>${dollars(l.amount)}</span></li>`).join('')}</ul><p><b>Total</b> <b>${dollars(b.total)}</b></p></div>`).join('')}</div>` : ''}
     ${res?.best ? `<h3>Best wreck</h3><p style="margin:0 0 6px">${esc(res.best.text)}</p><canvas id="replay" width="480" height="270" aria-label="Replay of the best wreck"></canvas>` : ''}
     <p class="back" style="opacity:.7;margin:12px 0 0"><span id="results-clock"></span>${winId === me ? ' — try not to let it go to your head' : ''} ${st.hostId === me ? '<button data-act="again" class="ghost mini">Play again</button>' : ''}</p>`);

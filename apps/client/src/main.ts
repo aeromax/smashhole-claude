@@ -22,7 +22,8 @@ import { SnapshotBuffer } from './net/interp.ts';
 import { connect, fetchServerInfo, fetchVoiceToken, joinBot, roomCodeFromUrl, waitForServer } from './net/session.ts';
 import { boundsFor, drive, newMind, type Mind, type Rival } from './bots/brain.ts';
 import { chooseMode, hideLoading, showLoading } from './loading.ts';
-import { initSettings } from './settingsUi.ts';
+import { currentUnits, initSettings } from './settingsUi.ts';
+import { showSpeed, speedUnit } from './settings.ts';
 import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
 import * as ui from './ui.ts';
@@ -853,7 +854,8 @@ renderer.setAnimationLoop((now) => {
 
   // HUD
   const speed = car?.vehicle.speed ?? 0;
-  $('#speed').textContent = String(Math.round(Math.abs(speed) * 3.6));
+  $('#speed').textContent = String(showSpeed(speed, currentUnits()));
+  $('#speed-unit').textContent = speedUnit(currentUnits());
   $('#gear').textContent = car?.vehicle.reversing ? 'R' : String((car?.vehicle.gear ?? 0) + 1);
   $('#rpm-fill').style.width = `${((car?.vehicle.rpm ?? 0) / (car?.def.redlineRpm ?? 1)) * 100}%`;
   $('#hint').textContent = !car ? ''

@@ -13,7 +13,8 @@ export function bumperSpots(map: MapDef, count: number, radius: number): [number
   const out: [number, number][] = [];
   for (let tries = 0; out.length < count && tries < count * 200; tries++) {
     const x = (rnd() * 2 - 1) * extent, z = (rnd() * 2 - 1) * extent, clear = radius + 3;
-    const hitsBlock = map.blocks.some((b) => b.solid && Math.abs(x - b.center[0]) < b.half[0] + clear && Math.abs(z - b.center[2]) < b.half[2] + clear);
+    // Only blocks that reach into the bumper's 0–2 m band: floor slabs and upper decks don't get in the way.
+    const hitsBlock = map.blocks.some((b) => b.solid && b.center[1] + b.half[1] > 0.3 && b.center[1] - b.half[1] < 2 && Math.abs(x - b.center[0]) < b.half[0] + clear && Math.abs(z - b.center[2]) < b.half[2] + clear);
     const nearSpawn = map.spawns.some((s) => Math.hypot(x - s.position[0], z - s.position[2]) < 12);
     const nearOther = out.some(([ox, oz]) => Math.hypot(x - ox, z - oz) < radius * 3);
     if (!hitsBlock && !nearSpawn && !nearOther) out.push([x, z]);
