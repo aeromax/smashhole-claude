@@ -38,6 +38,45 @@ describe('server', () => {
     await a.leave(); await b.leave();
   });
 
+  it('lets only the host add bots, never makes one host, and drops them when the host leaves', async () => {
+    const host = await new Client(url).create(serverConfig.roomName, { nickname: 'Host' });
+    const guest = await new Client(url).joinById(host.roomId, { nickname: 'Guest' });
+    const tokenFor = (r: Room) => new Promise<string | undefined>((resolve) => {
+      const off = r.onMessage(MSG.botToken, (m: { token: string }) => { off(); resolve(m.token); });
+      r.send(MSG.botToken);
+      setTimeout(() => { off(); resolve(undefined); }, 500);
+    });
+    const joinAs = (owner: string, botToken?: string) => new Client(url).joinById(host.roomId, { nickname: 'Sneaky', bot: owner, botToken });
+    // The guest can't get a token, and the host's public id alone (no token, a made-up one) isn't enough.
+    expect(await tokenFor(guest)).toBeUndefined();
+    await expect(joinAs(host.sessionId)).rejects.toThrow(/host/);
+    await expect(joinAs(host.sessionId, 'f'.repeat(32))).rejects.toThrow(/host/);
+    // A real token works exactly once.
+    const token = (await tokenFor(host))!;
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    await expect(joinAs(guest.sessionId, token)).rejects.toThrow(/host/); // a host's token, claimed for someone else, is spent
+    await expect(joinAs(host.sessionId, token)).rejects.toThrow(/host/);
+    const fresh = (await tokenFor(host))!;
+    const bot = await new Client(url).joinById(host.roomId, { nickname: 'Dent Vader', bot: host.sessionId, botToken: fresh });
+    await expect(joinAs(host.sessionId, fresh)).rejects.toThrow(/host/);
+    await until(() => guest.state.players.size === 3);
+    expect(guest.state.players.get(bot.sessionId)?.bot).toBe(host.sessionId);
+    expect(guest.state.players.get(guest.sessionId)?.bot).toBe('');
+    // Bots get no snapshot relays (their host already has every car); people still do.
+    let botSnaps = 0, guestSnaps = 0;
+    bot.onMessage(MSG.snapshot, () => { botSnaps++; });
+    guest.onMessage(MSG.snapshot, () => { guestSnaps++; });
+    const snap: CarSnapshot = { seq: 0, time: 0, life: 0, pos: [0, 1, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], angVel: [0, 0, 0], steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [0, 0, 0, 0], suspension: [0, 0, 0, 0] };
+    host.sendBytes(MSG.snapshot, encodeSnapshot(snap));
+    await until(() => guestSnaps > 0);
+    await wait(200);
+    expect(botSnaps).toBe(0);
+    await host.leave();
+    await until(() => guest.state.players.size === 1);
+    expect(guest.state.hostId).toBe(guest.sessionId);
+    await guest.leave();
+  });
+
   it('keeps a dropped player\'s seat and lets them back in place', async () => {
     const a = await new Client(url).create(serverConfig.roomName, { nickname: 'A' });
     const b = await new Client(url).joinById(a.roomId, { nickname: 'B' });

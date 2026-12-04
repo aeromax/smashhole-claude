@@ -249,16 +249,6 @@ export class GameAudio {
   stopAnnouncer() {
     try { this.announcerSrc?.stop(); } catch { /* already finished */ }
     this.announcerSrc = undefined;
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
-  }
-
-  /** Read a caption out with the browser's own voice when there is no recorded clip. Volume follows the Announcer bus. */
-  speak(text: string) {
-    if (typeof speechSynthesis === 'undefined' || localStorage.getItem('announcerVoice') === 'off') return;
-    const u = new SpeechSynthesisUtterance(text);
-    u.pitch = 0.6; u.rate = 1.08;
-    u.volume = Math.min(1, cfg.master * (this.bus?.announcer.gain.value ?? 1));
-    speechSynthesis.speak(u);
   }
 
   /** Fuse beep, quicker as the fuse burns. */

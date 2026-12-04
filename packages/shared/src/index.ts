@@ -22,13 +22,14 @@ import announcerJson from '../../../content/packs/announcer.json' with { type: '
 import awardsJson from '../../../content/packs/awards.json' with { type: 'json' };
 import jokesJson from '../../../content/packs/jokes.json' with { type: 'json' };
 import comedyJson from '../../../content/config/comedy.json' with { type: 'json' };
+import botsJson from '../../../content/config/bots.json' with { type: 'json' };
 import mutatorsJson from '../../../content/config/mutators.json' with { type: 'json' };
 import junkyardJson from '../../../content/maps/junkyard/map.json' with { type: 'json' };
 import quarryPitJson from '../../../content/maps/quarry-pit/map.json' with { type: 'json' };
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  BotsConfigSchema, AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -48,6 +49,7 @@ export const voiceConfig = parseConfig('voice.json', VoiceConfigSchema, voiceJso
 export const audioConfig = parseConfig('audio.json', AudioConfigSchema, audioJson);
 export const comedyConfig = parseConfig('comedy.json', ComedyConfigSchema, comedyJson);
 export const mutatorsConfig = parseConfig('mutators.json', MutatorsConfigSchema, mutatorsJson);
+export const botsConfig = parseConfig('bots.json', BotsConfigSchema, botsJson);
 export const propsConfig = parseConfig('props.json', PropsConfigSchema, propsJson);
 
 /** The garage's default pick; published cars come from the server's /api/cars manifest. */

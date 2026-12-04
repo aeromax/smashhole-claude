@@ -165,6 +165,31 @@ export const ComedyConfigSchema = z.object({
 });
 export type ComedyConfig = z.infer<typeof ComedyConfigSchema>;
 
+/** Computer drivers. The host's page drives them; see apps/client/src/bots. */
+export const BotsConfigSchema = z.object({
+  names: z.array(z.string().min(1).max(20)).min(1),
+  /** Throttle a bot holds on a straight (1 = floored). Its top-speed knob. */
+  throttle: z.number().min(0).max(1),
+  /** 0..1: how readily a bot goes for the weakest car over the nearest, and how hard it keeps the throttle into a ram. */
+  aggression: z.number().min(0).max(1),
+  /** How often a bot re-picks its target and re-reads where it is: slower = dumber. */
+  reactionSeconds: positive,
+  steerGain: positive,
+  /** Random steering wobble, so bots drive like people who shouldn't. */
+  wobble: nonNeg,
+  /** Metres inside the arena edge where a bot turns back for the middle. */
+  edgeMargin: nonNeg,
+  lookaheadSeconds: nonNeg,
+  stuckSpeed: positive, stuckSeconds: positive, reverseSeconds: positive,
+  /** Below this "up" dot the bot asks for the flip-back. */
+  flippedUpY: z.number().min(-1).max(1),
+  /** A new target must score this much better than the current one to switch. */
+  targetStickiness: z.number().min(1),
+  /** Metres of distance one full health bar is worth when picking the weakest target. */
+  weakWeight: nonNeg,
+});
+export type BotsConfig = z.infer<typeof BotsConfigSchema>;
+
 const mutatorBase = { name: z.string(), blurb: z.string() };
 export const MUTATOR_IDS = ['moon-gravity', 'everything-explodes', 'rocket-boost', 'oil-slicks', 'car-roulette', 'glass-cannons', 'bouncy-castle', 'tiny-cars', 'pinball', 'fog-of-shame'] as const;
 export type MutatorId = (typeof MUTATOR_IDS)[number];

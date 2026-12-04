@@ -99,17 +99,47 @@ meter { flex: 1; height: 14px; }
 #results canvas#replay { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #1b2430; }
 
 /* Milestone 10: loading screen, settings, connection state */
-#loading { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center;
-  background: radial-gradient(ellipse at 50% 40%, #1b2230, #07090c); color: #fff; transition: opacity .4s; }
+#loading { position: fixed; inset: 0; z-index: 50; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 10px;
+  padding: 24px clamp(20px, 4vw, 48px) clamp(20px, 5vh, 44px); background: linear-gradient(#2d2929, #432a1b); color: #fff; transition: opacity .4s; }
 #loading.done { opacity: 0; pointer-events: none; }
-#loading-title { font-size: clamp(40px, 9vw, 84px); }
-#loading-tip { margin: 0; max-width: 34em; font-size: 18px; font-style: italic; opacity: .85; min-height: 2.8em; }
-#loading-bar { width: min(420px, 80vw); height: 8px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
+/* A soft scrim under the tip/bar so they stay legible over the art. */
+#loading::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top, #000c, #0007 20%, #0000 40%); }
+#loading > * { position: relative; }
+/* The art: three pixel-aligned 1671×941 layers scaled as one, like object-fit: cover overscaled 2% so drift never shows an edge.
+   Capped at 107vw so the logo (x 2.5%) and the car (to x 93.6%) always fit across; on narrower screens that letterboxes the art,
+   and the background layer's top/bottom fade into #loading's matching sky-to-dirt gradient. */
+#loading-art { position: absolute; z-index: -1; left: 0; top: 50%; translate: -1% -50%; width: min(max(102vw, 102vh * 1671 / 941), 107vw); aspect-ratio: 1671 / 941; opacity: 0; transition: opacity .5s; }
+#loading-art.ready { opacity: 1; }
+#loading-art > div { position: absolute; inset: 0; background: center / 100% 100% no-repeat; will-change: transform; animation: 1s ease-in-out infinite alternate; animation-play-state: paused; }
+#loading-art.ready > div, #loading-art.ready .dirt i { animation-play-state: running; }
+#loading-art .bg { background-image: url(../../../content/graphics/smashhole-background.webp); animation-name: loading-drift; animation-duration: 15s; mask-image: linear-gradient(#0000, #000 6%, #000 94%, #0000); }
+/* The car enters once: from rear-end-off-the-right-edge, slowly left and a little up, then stops where the art places it. */
+#loading-art .car { background-image: url(../../../content/graphics/smashhole-volvo.webp); animation: loading-launch 10s cubic-bezier(.3, .3, .45, 1) both paused; }
+/* Dirt flicked off the berm crest: tiny specks drifting up and left (the car's way), fading out. Spawned by the inline script in index.html. */
+#loading-art .dirt { z-index: 0; }
+#loading-art .dirt i { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: var(--s); border-radius: 50%; background: #3a2616; opacity: 0;
+  animation: loading-dirt var(--t) var(--d) ease-out infinite paused; }
+@keyframes loading-dirt { 10% { opacity: .9; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(200deg); } }
+#loading-art .logo { background-image: url(../../../content/graphics/smashhole-logo.webp); animation-name: loading-logo; animation-duration: 9s; }
+@keyframes loading-drift { from { transform: translate(.4%, .25%); } to { transform: translate(-.4%, -.25%); } }
+@keyframes loading-launch { from { transform: translate(24%, 3%); } to { transform: none; } }
+@keyframes loading-logo { from { transform: translateY(.1%); } to { transform: translateY(-.1%); } }
+@media (prefers-reduced-motion: reduce) { #loading #loading-art > div { animation: none; } #loading-art .dirt { display: none; } }
+@media (max-aspect-ratio: 1 / 1) { #loading-art { top: 40%; } }
+#loading-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#loading-tip { margin: 0; max-width: min(30em, 100%); font-size: clamp(15px, 1.5vw, 18px); font-style: italic; min-height: 2.8em; text-shadow: 0 1px 4px #000; }
+#loading-bar { width: min(420px, 100%); height: 8px; border-radius: 4px; background: #ffffff2e; overflow: hidden; box-shadow: 0 1px 6px #0008; }
 #loading-fill { height: 100%; width: 4%; background: linear-gradient(90deg, #ff5a1f, #ffd166); transition: width .25s; }
-#loading-step { margin: 0; font-size: 13px; opacity: .6; }
+#loading-step { margin: 0; font-size: 13px; opacity: .7; text-shadow: 0 1px 3px #000; }
+/* After loading: the bar gives way to the mode menu; while the join form is up, it takes the bottom-left instead. */
+#loading-menu { display: none; gap: 12px; flex-wrap: wrap; }
+#loading-menu button { min-width: 180px; padding: 14px 22px; font-size: 18px; }
+#loading.menu #loading-menu { display: flex; }
+#loading.menu #loading-bar, #loading.menu #loading-step, #loading.form #loading-bar, #loading.form #loading-step, #loading.form #loading-tip { display: none; }
+#loading:not([hidden]):not(.done) ~ #join { z-index: 60; inset: auto auto clamp(20px, 5vh, 44px) clamp(20px, 4vw, 48px); margin: 0; }
 #netstate { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 40; margin: 0; padding: 10px 22px; border-radius: 0 0 12px 12px; background: #b3261e; color: #fff; font-weight: 800; box-shadow: 0 8px 24px #0009; }
-#settings-btn { position: fixed; top: 14px; right: 14px; z-index: 30; width: 38px; height: 38px; padding: 0; font-size: 20px; line-height: 1; }
-#settings { position: fixed; inset: 0; margin: auto; z-index: 35; width: min(460px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px); overflow: auto; padding: 22px;
+#settings-btn { position: fixed; top: 14px; right: 14px; z-index: 62; width: 38px; height: 38px; padding: 0; font-size: 20px; line-height: 1; }
+#settings { position: fixed; inset: 0; margin: auto; z-index: 65; width: min(460px, calc(100vw - 32px)); height: fit-content; max-height: calc(100vh - 32px); overflow: auto; padding: 22px;
   border-radius: 16px; background: var(--panel); border: 1px solid var(--edge); color: #fff; display: grid; gap: 10px; box-shadow: 0 30px 80px #000a; }
 #settings h2 { margin: 0; display: flex; justify-content: space-between; align-items: center; font-size: 24px; font-weight: 900; font-style: italic; text-transform: uppercase; }
 #settings h3 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .7; }

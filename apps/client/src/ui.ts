@@ -2,7 +2,7 @@ import { MODES, MUTATOR_IDS, maps, modesConfig, mutatorsConfig, names, pickLine,
 
 // Plain-DOM screens. Every player-supplied string goes through esc().
 
-export interface PlayerView { nickname: string; color: string; car: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string; keep: number; swaps: number }
+export interface PlayerView { nickname: string; color: string; car: string; slot: number; ready: boolean; connected: boolean; alive: boolean; life: number; health: number; score: number; wrecks: number; deaths: number; role: string; keep: number; swaps: number; bot: string }
 export interface MatchView { players: Map<string, PlayerView>; hostId: string; phase: string; mode: string; round: number; rounds: number; timeLeft: number; arenaScale: number; winnerId: string;
   mapId: string; holderId: string; objOnGround: boolean; objX: number; objZ: number; immune: number; fuse: number; ringsLeft: number; objTimer: number; dropOn: boolean; dropX: number; dropZ: number; filth: string; mutators: string }
 
@@ -18,9 +18,16 @@ const scoreText = (st: MatchView, n: number) => (MONEY_MODES.has(st.mode) ? doll
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const sorted = (st: MatchView) => [...st.players.entries()].sort((a, b) => b[1].score - a[1].score || a[1].slot - b[1].slot);
 
-export function showJoin(o: { code?: string; passwordRequired: boolean; error?: string }) {
+/** The nickname form, over the loading screen. Resolves null when the player goes Back to the mode menu. */
+export function showJoin(o: { code?: string; passwordRequired: boolean; error?: string; back: boolean }) {
   const form = $<HTMLFormElement>('#join');
   form.hidden = false;
+  $('#loading').classList.add('form');
+  $('#code-row').hidden = !!o.code;
+  $('#join-back').hidden = !o.back;
+  const codeInput = $<HTMLInputElement>('#room-code');
+  codeInput.value = '';
+  codeInput.oninput = () => { $('#join-go').textContent = o.code ? 'Join' : codeInput.value.trim() ? 'Join room' : 'Create room'; };
   $('#join-title').textContent = o.code ? `Join room ${o.code}` : names.name;
   $('#join-sub').textContent = o.code ? `Welcome to the ${names.mainEvent}.` : `Start a room, send the link, wreck your friends. The ${names.mainEvent} awaits.`;
   $('#join-go').textContent = o.code ? 'Join' : 'Create room';
@@ -30,7 +37,8 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   nick.value = localStorage.getItem('nickname') ?? '';
   $<HTMLInputElement>('#password').value = localStorage.getItem('password') ?? '';
   (nick.value ? $<HTMLButtonElement>('#join-go') : nick).focus();
-  return new Promise<{ nickname: string; password: string }>((resolve) => {
+  return new Promise<{ nickname: string; password: string; code?: string } | null>((resolve) => {
+    $('#join-back').onclick = () => { form.hidden = true; resolve(null); };
     form.onsubmit = (e) => {
       e.preventDefault();
       const nickname = nick.value.trim().slice(0, 20);
@@ -38,12 +46,12 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
       localStorage.setItem('nickname', nickname);
       localStorage.setItem('password', password);
       form.hidden = true;
-      resolve({ nickname, password });
+      resolve({ nickname, password, code: codeInput.value.trim().toUpperCase() || undefined });
     };
   });
 }
 
-export interface LobbyHandlers { filth(r: Rating): void; mutators(ids: MutatorId[]): void; randomMutators(): void; again(): void; color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface LobbyHandlers { addBot(): void; removeBot(): void; filth(r: Rating): void; mutators(ids: MutatorId[]): void; randomMutators(): void; again(): void; color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
 export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
 const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
 const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
@@ -62,7 +70,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
     <h3>Drivers (${st.players.size}/8)</h3>
     <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
-      ${id === st.hostId ? '<span class="tag">host</span>' : ''}${p.ready ? '<span class="tag ok">ready</span>' : ''}${voiceIcon(v, id)}${muteBtn(v, id, me)}</li>`).join('')}</ul>
+      ${id === st.hostId ? '<span class="tag">host</span>' : ''}${p.bot ? '<span class="tag">bot</span>' : ''}${p.ready ? '<span class="tag ok">ready</span>' : ''}${voiceIcon(v, id)}${muteBtn(v, id, me)}</li>`).join('')}</ul>
     <h3>Voice</h3>
     ${!v ? '<p style="margin:0;opacity:.7">Connecting voice…</p>' : !v.enabled ? `<p style="margin:0;opacity:.7">${esc(v.error || 'Voice is off on this server.')}</p>` : `
       <div class="row"><button class="${v.mode === 'open' ? '' : 'ghost'}" data-mic="open">Open mic</button><button class="${v.mode === 'ptt' ? '' : 'ghost'}" data-mic="ptt">Push to talk (V)</button></div>
@@ -76,7 +84,9 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
     ${host ? `<h3>Host</h3><div class="row"><select data-act="map" aria-label="Map">${Object.values(maps).filter((m) => m.modes.includes('free-roam')).map((m) => `<option value="${esc(m.id)}"${m.id === st.mapId ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
       <div class="row"><select data-act="mode" aria-label="Game mode">${MODES.filter((m) => m !== 'free-roam').map((m) => `<option value="${m}">${esc(modeName(m))}</option>`).join('')}</select>
-      <button data-act="start">Start</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}
+      <button data-act="start">Start</button></div>
+      <div class="row"><button class="ghost" data-act="add-bot"${st.players.size >= 8 ? ' disabled' : ''}>Add bot</button>
+      <button class="ghost" data-act="remove-bot"${[...st.players.values()].some((p) => p.bot === me) ? '' : ' disabled'}>Remove bot</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}
     <h3>Filth level</h3>
     ${host ? `<select data-act="filth" aria-label="Filth level">${(['mild', 'crude', 'filthy'] as const).map((r) => `<option value="${r}"${st.filth === r ? ' selected' : ''}>${r}</option>`).join('')}</select>`
       : `<p style="margin:0;opacity:.7">${esc(st.filth)}</p>`}
@@ -103,6 +113,8 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     else if (t.dataset.act === 'mictest') h.micTest(!v?.testing);
     else if (t.dataset.act === 'ready') h.ready(!mine?.ready);
     else if (t.dataset.act === 'random-mutators') h.randomMutators();
+    else if (t.dataset.act === 'add-bot') h.addBot();
+    else if (t.dataset.act === 'remove-bot') h.removeBot();
     else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select[data-act=mode]').value as ModeId);
     else if (t.dataset.act === 'copy') {
       void navigator.clipboard?.writeText(link);
