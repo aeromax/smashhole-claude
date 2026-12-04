@@ -4,15 +4,13 @@ import { audioConfig as cfg, type CarDef } from '@smashhole/shared';
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 type P = THREE.Vector3;
 
-/** Recorded engine banks: content/cars/<id>/engine/engine.json lists looping layers, each recorded at one rpm. */
+/**
+ * Recorded engine banks, served from content/cars/<id>/engine/ (built-in or uploaded in Car Prep): engine.json lists
+ * looping layers, each recorded at one rpm. `/api/engines` lists the ids.
+ */
 interface Layer { file: string; rpm: number; loop: [number, number] }
-interface Bank { source: string; engine: Layer[]; exhaust: Layer[] }
+interface Bank { engine: Layer[]; exhaust?: Layer[] }
 interface Voice { rpm: number; src: AudioBufferSourceNode; gain: GainNode }
-const ENGINE_DIR = '../../../content/cars/';
-const engineWavs = import.meta.glob('../../../content/cars/*/engine/*.wav', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const engineBanks = import.meta.glob('../../../content/cars/*/engine/engine.json', { import: 'default', eager: true }) as Record<string, Bank>;
-/** Ids of the recorded engines a car can pick (`engineSound`), e.g. for Car Prep's dropdown. */
-export const engineSounds = Object.keys(engineBanks).map((p) => p.slice(ENGINE_DIR.length).split('/')[0]!).sort();
 
 /** Per-layer weights for `rpm`: an equal-power crossfade between the two layers either side of it. */
 export function layerWeights(rpms: number[], rpm: number): number[] {
@@ -33,6 +31,10 @@ export function layerWeights(rpms: number[], rpm: number): number[] {
  * no samples ship yet. World sounds are HRTF-panned relative to the camera.
  */
 export class GameAudio {
+  /** `base`: the server origin that serves /content (the net endpoint). */
+  private readonly base: string;
+  constructor(base = '') { this.base = base; }
+
   private ctx?: AudioContext;
   private bus!: Record<'sfx' | 'engine' | 'announcer' | 'voice', GainNode>;
   private noise!: AudioBuffer;
@@ -323,13 +325,15 @@ export class GameAudio {
       old.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...old.engine, ...old.exhaust]) v.src.stop(ctx.currentTime + 0.5);
     }
-    const dir = `${ENGINE_DIR}${carId}/engine/`, bank = engineBanks[`${dir}engine.json`];
-    if (!bank) return;
+    const dir = `${this.base}/content/cars/${carId}/engine/`;
+    const res = await fetch(`${dir}engine.json`, { cache: 'no-cache' }).catch(() => undefined);
+    if (!res?.ok || this.engineId !== carId) return; // no bank: the synth plays
+    const bank = (await res.json()) as Bank;
     const out = ctx.createGain();
     out.connect(this.bus.engine);
     const voices = (layers: Layer[]) => Promise.all(layers.map(async (l): Promise<Voice> => {
       const src = ctx.createBufferSource();
-      src.buffer = await ctx.decodeAudioData(await (await fetch(engineWavs[dir + l.file]!)).arrayBuffer());
+      src.buffer = await ctx.decodeAudioData(await (await fetch(dir + l.file, { cache: 'no-cache' })).arrayBuffer());
       src.loop = true;
       [src.loopStart, src.loopEnd] = l.loop;
       const gain = ctx.createGain();
@@ -338,12 +342,15 @@ export class GameAudio {
       return { rpm: l.rpm, src, gain };
     }));
     try {
-      const [engine, exhaust] = await Promise.all([voices(bank.engine), voices(bank.exhaust)]);
+      const [engine, exhaust] = await Promise.all([voices(bank.engine), voices(bank.exhaust ?? [])]);
       if (this.engineId !== carId) { out.disconnect(); return; } // swapped again while loading
       for (const v of [...engine, ...exhaust]) v.src.start();
       this.sampled = { engine, exhaust, out };
     } catch (e) { console.warn(`engine sound for ${carId} failed, using synth`, e); }
   }
+
+  /** Drop the loaded engine so the next update() fetches it again (after Car Prep re-uploads it). */
+  reloadEngine() { this.engineId = undefined; }
 
   private mix(voices: Voice[], rpm: number, level: number, t: number, k: number) {
     const w = layerWeights(voices.map((v) => v.rpm), rpm);

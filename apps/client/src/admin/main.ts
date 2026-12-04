@@ -12,7 +12,6 @@ import { initRapier } from '../sim/world.ts';
 import { endpoint } from '../net/session.ts';
 import { parseCarAsset } from '../carAsset.ts';
 import { TestBay } from './bay.ts';
-import { engineSounds } from '../audio.ts';
 import * as prep from './prep.ts';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(s: string) => document.querySelector<T>(s)!;
@@ -47,13 +46,34 @@ wrapper.matrixAutoUpdate = false;
 scene.add(wrapper);
 const overlay = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
 scene.add(overlay);
+// Selected pieces, over both views and through other parts: a see-through fill plus their edges.
+const highlight = new THREE.Group();
+const hlFill = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+const hlEdge = new THREE.LineBasicMaterial({ color: 0xffe14d, depthTest: false, transparent: true });
+scene.add(highlight);
+function drawHighlight() {
+  for (const o of highlight.children as (THREE.Mesh | THREE.LineSegments)[]) o.geometry.dispose();
+  highlight.clear();
+  if (!model || !selected.size) return;
+  const src = overlay.geometry.getAttribute('position').array as Float32Array, out: number[] = [];
+  for (let t = 0; t < model.piece.length; t++) if (selected.has(model.piece[t]!)) for (let k = 0; k < 9; k++) out.push(src[t * 9 + k]!);
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  const fill = new THREE.Mesh(g, hlFill), edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), hlEdge);
+  fill.renderOrder = edges.renderOrder = 3;
+  highlight.add(fill, edges);
+}
 const extras = new THREE.Group(); // wheel markers, colliders, centre of mass
 scene.add(extras);
 const comMarker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff2bd6, depthTest: false }));
 comMarker.renderOrder = 5;
 const gizmo = new TransformControls(camera, canvas);
-gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
-gizmo.addEventListener('objectChange', () => { settings.centerOfMass = comMarker.position.toArray().map(r2) as prep.Settings['centerOfMass']; syncInputs(); });
+gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; if (!e.value && moving) drawExtras(); });
+// The gizmo drags the centre of mass, or a wheel ring while that wheel's Move is on.
+gizmo.addEventListener('objectChange', () => {
+  const o = gizmo.object;
+  if (moving && o) settings.wheelCenter[moving] = o.position.toArray().map((x) => Math.round(x * 1000) / 1000) as [number, number, number];
+  else { settings.centerOfMass = comMarker.position.toArray().map(r2) as prep.Settings['centerOfMass']; syncInputs(); }
+});
 scene.add(gizmo.getHelper());
 
 function resize() {
@@ -76,6 +96,7 @@ let neighbours: ((t: number) => Set<number>) | null = null;
 let centroids = new Float32Array(), normals = new Float32Array();
 let wheels: prep.WheelInfo[] = [];
 let placing: string | null = null; // wheel id waiting for a click on the model
+let moving: string | null = null; // wheel id whose ring the gizmo drags
 const r2 = (x: number) => Math.round(x * 100) / 100;
 Object.assign(window, { __carprep: { camera, get model() { return model; }, get settings() { return settings; }, get wheels() { return wheels; }, get bay() { return bay; }, prep } });
 
@@ -104,7 +125,7 @@ function opened(root: THREE.Object3D, label: string) {
   source = root;
   wrapper.clear(); wrapper.add(root);
   wheels = prep.detectWheels(model!);
-  selected.clear(); paint.clear(); neighbours = null; placing = null;
+  selected.clear(); paint.clear(); neighbours = null; placing = null; moving = null;
   $('#paintmat').innerHTML = model!.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#drop').hidden = true;
   geometryChanged();
@@ -191,6 +212,7 @@ function piecesChanged() {
     <span class="name" title="${esc(m.pieces[i]!.name)}">${esc(m.pieces[i]!.name)} <span class="hint">${counts.get(i)}</span></span>
     <select data-tag="${i}" aria-label="Part for ${esc(m.pieces[i]!.name)}">${tagOptions(m.pieces[i]!.tag)}</select></div>`).join('');
   $('#selcount').textContent = `${paint.size.toLocaleString()} triangles`;
+  drawHighlight();
   drawExtras();
 }
 $('#pieces').addEventListener('click', (e) => {
@@ -300,9 +322,16 @@ $('#grow').onclick = () => { if (model) { paint = prep.grow(paint, nb()); pieces
 $('#shrink').onclick = () => { if (model) { paint = prep.shrink(paint, nb()); piecesChanged(); } };
 $('#clear').onclick = () => { paint.clear(); piecesChanged(); };
 $('#makepart').onclick = () => {
-  if (!model || !paint.size) return status('Paint or box-select some triangles first.');
+  if (!model) return;
+  if (!paint.size && !selected.size) return status('Click a piece (Select), or paint / box-select triangles first.');
   const tag = $<HTMLSelectElement>('#newtag').value;
-  const p = prep.newPiece(model, paint, tag, `${tag || 'body'} (painted)`);
+  let p: number;
+  if (paint.size) p = prep.newPiece(model, paint, tag, `${tag || 'body'} (painted)`);
+  else { // selected pieces become one part with this tag
+    [p] = [...selected] as [number];
+    prep.merge(model, p, [...selected]);
+    model.pieces[p]!.tag = tag;
+  }
   paint.clear(); selected.clear(); selected.add(p);
   if (prep.typeOf(tag) === 'wheel') wheels = prep.detectWheels(model);
   piecesChanged();
@@ -315,8 +344,10 @@ $('#steer-rear').onchange = () => { settings.steerRear = $('#steer-rear').checke
 function renderWheels() {
   $('#wheels').innerHTML = wheels.length ? wheels.map((w) => `<div class="row"><label>${w.id} radius <input type="number" step="0.01" min="0.1" max="1.5" data-wheel="${w.id}" value="${(settings.wheelRadius[w.id] ?? w.radius).toFixed(2)}" /></label>`
     + `<button data-place="${w.id}" aria-pressed="${placing === w.id}" title="Click the middle of this wheel's hub on the model">Place</button>`
-    + `<button data-reset="${w.id}"${settings.wheelCenter[w.id] ? '' : ' disabled'} title="Back to the detected centre">Auto</button></div>`).join('')
-    + '<div>Place, then click the hub: the ring moves to that centre. Green rings are placed by hand.</div>'
+    + `<button data-move="${w.id}" aria-pressed="${moving === w.id}" title="Drag this wheel's ring with the arrows">Move</button>`
+    + `<button data-reset="${w.id}"${settings.wheelCenter[w.id] ? '' : ' disabled'} title="Back to the detected centre">Auto</button>`
+    + `<button data-remove="${w.id}" title="Not a wheel: make this piece body again">Remove</button></div>`).join('')
+    + '<div>Place, then click the hub: the ring moves to that centre. Move: drag the ring with the arrows. Green rings are placed by hand. Remove: not a wheel.</div>'
     : 'Tag wheel pieces as "wheel" (or auto-tag), then detect.';
 }
 $('#wheels').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.dataset.wheel) { settings.wheelRadius[i.dataset.wheel] = Number(i.value); drawExtras(); } });
@@ -325,19 +356,33 @@ $('#wheels').addEventListener('click', (e) => {
   if (b?.dataset.place) {
     placing = placing === b.dataset.place ? null : b.dataset.place;
     if (placing) status(`Click the centre of ${placing}'s hub on the model.`);
-  } else if (b?.dataset.reset) delete settings.wheelCenter[b.dataset.reset];
-  else return;
+  } else if (b?.dataset.move) moving = moving === b.dataset.move ? null : b.dataset.move;
+  else if (b?.dataset.reset) delete settings.wheelCenter[b.dataset.reset];
+  else if (b?.dataset.remove && model) {
+    const id = b.dataset.remove, w = wheels.find((x) => x.id === id);
+    if (w) model.pieces[w.piece]!.tag = '';
+    wheels = wheels.filter((x) => x.id !== id);
+    delete settings.wheelCenter[id]; delete settings.wheelRadius[id];
+    if (moving === id) moving = null;
+    if (placing === id) placing = null;
+    piecesChanged();
+    status(`Removed ${id}: that piece is body now.`);
+    return;
+  } else return;
   drawExtras();
 });
 
 function drawExtras() {
   extras.clear();
+  if (moving && !wheels.some((w) => w.id === moving)) moving = null; // re-detected away
+  if (!moving) gizmo.detach();
   if (!model) return;
   for (const w of wheels) {
     const r = settings.wheelRadius[w.id] ?? w.radius;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.02, 6, 32).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: settings.wheelCenter[w.id] ? 0x40e070 : 0xffb020, depthTest: false }));
     ring.position.copy(prep.wheelCenter(w, settings)); ring.renderOrder = 4;
     extras.add(ring);
+    if (moving === w.id) gizmo.attach(ring);
   }
   renderWheels();
   const show = $('#show-colliders').checked;
@@ -350,8 +395,8 @@ function drawExtras() {
     }
     comMarker.position.fromArray(settings.centerOfMass);
     extras.add(comMarker);
-    gizmo.attach(comMarker);
-  } else gizmo.detach();
+    if (!moving) gizmo.attach(comMarker);
+  } else if (!moving) gizmo.detach();
 }
 $('#show-colliders').onchange = () => drawExtras();
 
@@ -361,7 +406,31 @@ const fields: [string, keyof prep.Settings, 'n' | 's'][] = [
   ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#enginesound', 'engineSound', 's'], ['#enginepitch', 'enginePitch', 'n'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
   ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'], ['#preset', 'preset', 's'],
 ];
-$('#enginesound').innerHTML = `<option value="">synth (generated)</option>${engineSounds.map((id) => `<option>${id}</option>`).join('')}`;
+/** Fill the Engine sound dropdown from the server (built-in and uploaded banks), keeping the car's pick. */
+async function loadEngineSounds() {
+  const ids = await fetch(`${endpoint}/api/engines`).then((r) => r.json() as Promise<string[]>).catch(() => [] as string[]);
+  $('#enginesound').innerHTML = `<option value="">synth (generated)</option>${ids.map((id) => `<option>${esc(id)}</option>`).join('')}`;
+  if (settings) $<HTMLSelectElement>('#enginesound').value = settings.engineSound;
+}
+void loadEngineSounds();
+$('#snd-upload').onclick = async () => {
+  const name = $<HTMLInputElement>('#snd-name').value.trim();
+  const files = (['engine', 'exhaust'] as const).map((bank) => [bank, $<HTMLInputElement>(`#snd-${bank}`).files?.[0]] as const).filter(([, f]) => f);
+  if (!/^[a-z0-9-]+$/.test(name)) { status('Sound name: lowercase letters, digits and dashes only', 'bad'); return; }
+  if (!files.length) { status('Pick an engine and/or exhaust .esgx', 'bad'); return; }
+  try {
+    for (const [bank, file] of files) {
+      status(`Uploading ${bank}…`);
+      const r = await fetch(`${endpoint}/api/admin/engines/${name}/${bank}`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/octet-stream' }, body: file });
+      if (!r.ok) throw new Error(`${bank}: ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? r.statusText}`);
+    }
+    if (settings) settings.engineSound = name;
+    await loadEngineSounds();
+    bay?.ctx.audio.reloadEngine();
+    liveUpdate();
+    status(`Uploaded engine sound "${name}"${settings ? ' and picked it for this car' : ''}.`, 'ok');
+  } catch (e) { status(String(e instanceof Error ? e.message : e), 'bad'); }
+};
 function syncInputs() {
   for (const [sel, key] of fields) ($(sel) as HTMLInputElement).value = String(settings[key]);
   settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(v); });
