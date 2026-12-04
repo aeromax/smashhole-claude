@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { CarDefSchema } from '@smashhole/shared';
-import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importCar, importScene, livePieces, merge, newPiece, trisOf, wheelCenterAt, type Model } from './prep.ts';
+import { SAG, autoOrient, autoSplit, autoTag, bounds, buildCar, defaultSettings, detectWheels, importCar, importScene, livePieces, merge, newPiece, peakHp, powertrain, trisOf, wheelCenterAt, type Model } from './prep.ts';
 
 async function load(id: string): Promise<Model> {
   const buf = readFileSync(new URL(`../../../../content/sources/${id}.glb`, import.meta.url));
@@ -14,6 +14,18 @@ async function load(id: string): Promise<Model> {
 const tags = (m: Model) => livePieces(m).map((p) => m.pieces[p]!.tag).filter(Boolean).sort();
 
 describe('Car Prep pipeline', () => {
+  it('derives the engine and gearing from horsepower, redline, gears and top speed', () => {
+    const spec = { hp: 300, redlineRpm: 7000, gearCount: 6, shiftTime: 0.2, topSpeedKph: 250 };
+    const p = powertrain(spec, 0.33);
+    expect(peakHp(p.torqueCurve)).toBe(300);
+    expect(powertrain({ ...spec, hp: 600 }, 0.33).torqueCurve[2]![1]).toBeCloseTo(2 * p.torqueCurve[2]![1], -1);
+    expect(p.gears).toHaveLength(6);
+    expect(p.gears[0]!).toBeGreaterThan(p.gears[5]! * 3);
+    // Top gear at 95% of redline is the top speed.
+    expect(((0.95 * 7000 * 2 * Math.PI) / 60 / (p.gears[5]! * p.finalDrive)) * 0.33 * 3.6).toBeCloseTo(250, 0);
+    expect(powertrain({ ...spec, gearCount: 1 }, 0.33).gears).toHaveLength(1);
+  });
+
   it('leaves the paint slot empty when the only material is textured, so the car keeps its texture', () => {
     const mesh = (mat: THREE.Material) => new THREE.Mesh(new THREE.BoxGeometry(), mat);
     const tex = new THREE.MeshStandardMaterial({ name: 'Atlas', map: new THREE.Texture() });
@@ -66,13 +78,13 @@ describe('Car Prep pipeline', () => {
     autoOrient(m, 3.9);
     autoSplit(m);
     autoTag(m);
-    const { def, scene } = buildCar(m, { ...defaultSettings(m, 'Shitbox'), id: 'shitbox' });
+    const { def, scene } = buildCar(m, { ...defaultSettings(m), drivetrain: 'FWD' as const, engineSound: 'shitbox', id: 'shitbox' });
     expect(def.paintMaterial).toBe('Body_Paint');
     expect(def.colliders).toHaveLength(4);
     expect([def.engineSound, def.enginePitch]).toEqual(['shitbox', undefined]);
     expect(buildCar(m, { ...defaultSettings(m), id: 'x', engineSound: '', enginePitch: 0.8 }).def).toMatchObject({ enginePitch: 0.8 });
     expect(def.wheels.filter((w) => w.steer).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']);
-    expect(def.wheels.filter((w) => w.drive).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']); // FWD preset
+    expect(def.wheels.filter((w) => w.drive).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']); // FWD
     const ids = def.parts.map((p) => p.id);
     for (const id of ['body_front', 'body_rear', 'body_left', 'body_right', 'roof', 'hood', 'engine']) expect(ids).toContain(id);
     for (const p of def.parts) if (p.node) expect(scene.getObjectByName(p.node)).toBeDefined();
@@ -89,7 +101,7 @@ describe('Car Prep pipeline', () => {
     autoSplit(m);
     autoTag(m);
     const auto = detectWheels(m).find((w) => w.id === 'wheel_FL')!.center;
-    const s = { ...defaultSettings(m, 'Shitbox'), id: 'shitbox' };
+    const s = { ...defaultSettings(m), drivetrain: 'FWD' as const, engineSound: 'shitbox', id: 'shitbox' };
     const at = auto.clone().add(new THREE.Vector3(0.03, 0.05, 0.1));
     s.wheelCenter.wheel_FL = at.toArray();
     detectWheels(m); // "Detect wheels" again
@@ -139,7 +151,7 @@ describe('Car Prep pipeline', () => {
     autoOrient(m, 8.4);
     autoSplit(m);
     autoTag(m);
-    const { def } = buildCar(m, { ...defaultSettings(m, 'Truck'), id: 'garbage-truck' });
+    const { def } = buildCar(m, { ...defaultSettings(m), id: 'garbage-truck' });
     expect(def.wheels.map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RL2', 'wheel_RR', 'wheel_RR2']);
     expect(def.wheels.filter((w) => w.steer)).toHaveLength(2);
   });
@@ -150,10 +162,10 @@ describe('Car Prep pipeline', () => {
     const buf = readFileSync(new URL('car.glb', dir));
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
     const { model, settings } = importCar(gltf.scene, def);
-    expect(settings).toMatchObject({ id: 'muscle', preset: 'Muscle', mass: def.mass, hullCount: def.colliders.length, paintMaterial: def.paintMaterial, engine: 'front', steerRear: false });
+    expect(settings).toMatchObject({ id: 'muscle', hp: peakHp(def.torqueCurve), gearCount: def.gears.length, redlineRpm: def.redlineRpm, mass: def.mass, hullCount: def.colliders.length, paintMaterial: def.paintMaterial, engine: 'front', steerRear: false });
     const again = buildCar(model, settings).def;
     expect(again.parts.map((p) => p.id).sort()).toEqual(def.parts.map((p) => p.id).sort());
-    expect(again.torqueCurve).toEqual(def.torqueCurve);
+    expect(Math.abs(peakHp(again.torqueCurve) - settings.hp)).toBeLessThanOrEqual(1);
     for (const w of def.wheels) {
       const v = again.wheels.find((x) => x.node === w.node)!;
       expect(Math.hypot(...v.position.map((x, i) => x - w.position[i]!))).toBeLessThan(0.01);

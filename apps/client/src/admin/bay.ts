@@ -11,12 +11,12 @@ import { Debris } from '../debris.ts';
 import { Car, type GameCtx } from '../car.ts';
 import type { CarAsset } from '../carAsset.ts';
 
-/** A walled concrete yard with a ramp in the middle: drive at the wall, jump the ramp, watch it crumple. */
+/** A big walled yard, long enough for top-speed runs, with ramps: drive at the wall, jump a ramp, watch it crumple. */
 const BAY = MapDefSchema.parse({
   id: 'test-bay', name: 'Test Bay', blurb: '', modes: [],
-  arena: { radiusX: 40, radiusZ: 40, wallSegments: 40, wallHeight: 2.4, wallThickness: 1.2 },
-  spawns: [{ position: [0, 0.9, -22], yaw: 0 }],
-  ramps: [{ position: [0, 0, 6], yaw: 0, width: 7, length: 9, height: 1.6 }],
+  arena: { radiusX: 120, radiusZ: 400, wallSegments: 160, wallHeight: 2.4, wallThickness: 1.2 },
+  spawns: [{ position: [0, 0.9, -380], yaw: 0 }],
+  ramps: [{ position: [40, 0, -250], yaw: 0, width: 7, length: 9, height: 1.6 }, { position: [-40, 0, 250], yaw: Math.PI, width: 7, length: 9, height: 1.6 }],
 });
 
 /** The game's own car, physics, damage and effects, on the test bay. */

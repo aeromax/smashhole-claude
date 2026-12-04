@@ -418,20 +418,36 @@ export function hulls(m: Model, count: number, skip: (t: number) => boolean) {
   return out;
 }
 
-export const PRESETS = {
-  Shitbox: { mass: 1050, drivetrain: 'FWD', torqueCurve: [[900, 110], [2500, 150], [4500, 160], [5800, 120]], idleRpm: 850, redlineRpm: 6000, gears: [3.4, 2.1, 1.4, 1.0, 0.8], reverseRatio: 3.3, finalDrive: 4.1, shiftUpRpm: 5500, shiftDownRpm: 2300, efficiency: 0.8, brakeForce: 40, maxSteerDeg: 36, topSpeedKph: 160, toughness: 1.2, restLength: 0.35, stiffness: 24 },
-  Sedan: { mass: 1350, drivetrain: 'RWD', torqueCurve: [[900, 150], [2500, 210], [4500, 245], [6000, 220], [6800, 170]], idleRpm: 900, redlineRpm: 6800, gears: [3.3, 2.05, 1.45, 1.1, 0.88], reverseRatio: 3.2, finalDrive: 3.9, shiftUpRpm: 6300, shiftDownRpm: 2600, efficiency: 0.85, brakeForce: 52, maxSteerDeg: 34, topSpeedKph: 185, toughness: 1, restLength: 0.35, stiffness: 26 },
-  Muscle: { mass: 1550, drivetrain: 'RWD', torqueCurve: [[800, 260], [2500, 400], [4200, 430], [5800, 380], [6400, 300]], idleRpm: 800, redlineRpm: 6400, gears: [2.9, 1.9, 1.35, 1.0, 0.8], reverseRatio: 3.0, finalDrive: 3.55, shiftUpRpm: 6000, shiftDownRpm: 2500, efficiency: 0.85, brakeForce: 55, maxSteerDeg: 32, topSpeedKph: 220, toughness: 0.95, restLength: 0.33, stiffness: 30 },
-  Truck: { mass: 2600, drivetrain: 'RWD', torqueCurve: [[700, 420], [1800, 620], [3000, 600], [4200, 450]], idleRpm: 700, redlineRpm: 4300, gears: [4.2, 2.6, 1.6, 1.15, 0.9], reverseRatio: 4.0, finalDrive: 4.3, shiftUpRpm: 3900, shiftDownRpm: 1600, efficiency: 0.8, brakeForce: 75, maxSteerDeg: 32, topSpeedKph: 140, toughness: 1.5, restLength: 0.42, stiffness: 34 },
-  Supercar: { mass: 1400, drivetrain: 'AWD', torqueCurve: [[1000, 300], [3500, 520], [6500, 560], [8200, 480], [8800, 400]], idleRpm: 1000, redlineRpm: 8800, gears: [3.1, 2.2, 1.65, 1.3, 1.05], reverseRatio: 3.0, finalDrive: 3.7, shiftUpRpm: 8400, shiftDownRpm: 3500, efficiency: 0.9, brakeForce: 70, maxSteerDeg: 30, topSpeedKph: 290, toughness: 0.8, restLength: 0.3, stiffness: 36 },
-} as const;
-export type PresetName = keyof typeof PRESETS;
-/** The recorded engine each preset starts with (content/cars/<id>/engine/). */
-export const PRESET_SOUND: Record<PresetName, string> = { Shitbox: 'shitbox', Sedan: 'sedan', Muscle: 'muscle', Truck: 'garbage-truck', Supercar: 'sedan' };
+const HP = 745.7; // W
+/**
+ * Engine, gearbox and gearing from what you'd read on a spec sheet. Peak power sits at 85% of redline with a broad
+ * torque plateau below it; top gear reaches the top speed just under redline, the lower gears spread geometrically.
+ * Acceleration then falls out of the physics: wheel force = torque x ratio / radius, against the car's mass.
+ */
+export function powertrain(s: Pick<Settings, 'hp' | 'redlineRpm' | 'gearCount' | 'shiftTime' | 'topSpeedKph'>, wheelRadius: number) {
+  const R = s.redlineRpm, w = (rpm: number) => (rpm * 2 * Math.PI) / 60;
+  const Tp = (s.hp * HP) / w(0.85 * R); // torque at peak power
+  const idleRpm = Math.round(Math.max(600, 0.13 * R));
+  const torqueCurve = ([[idleRpm, 0.72], [0.4 * R, 1], [0.6 * R, 1.12], [0.85 * R, 1], [R, 0.8]] as const).map(([r, k]): [number, number] => [Math.round(r), Math.round(k * Tp)]);
+  const finalDrive = 3.7, n = Math.max(1, Math.round(s.gearCount));
+  const top = (w(0.95 * R) * wheelRadius) / (s.topSpeedKph / 3.6) / finalDrive;
+  const spread = n > 1 ? Math.min(4.5, 1.6 + 0.35 * n) : 1;
+  const gears = Array.from({ length: n }, (_, i) => Math.round(top * spread ** (n > 1 ? (n - 1 - i) / (n - 1) : 0) * 1000) / 1000);
+  return {
+    torqueCurve, idleRpm, redlineRpm: R, gears, reverseRatio: gears[0]!, finalDrive, efficiency: 0.85,
+    shiftUpRpm: Math.round(0.93 * R), shiftDownRpm: Math.round(Math.max(idleRpm * 1.5, 0.45 * R)), shiftTime: s.shiftTime,
+  };
+}
+/** Peak horsepower of a torque curve (for editing cars made before the spec-sheet inputs). */
+export const peakHp = (curve: [number, number][]) => Math.round(Math.max(...curve.map(([r, t]) => (t * r * 2 * Math.PI) / 60)) / HP);
 
 export interface Settings {
   id: string; name: string; blurb: string; rating: 'mild' | 'crude' | 'filthy';
-  preset: PresetName; mass: number; drivetrain: 'FWD' | 'RWD' | 'AWD'; toughness: number; topSpeedKph: number;
+  mass: number; drivetrain: 'FWD' | 'RWD' | 'AWD'; toughness: number; topSpeedKph: number;
+  /** Spec sheet: peak horsepower, redline, forward gears, seconds the power is cut for each shift. */
+  hp: number; redlineRpm: number; gearCount: number; shiftTime: number;
+  /** Suspension: spring stiffness and rest length (ride height), metres. */
+  stiffness: number; restLength: number;
   centerOfMass: [number, number, number]; hullCount: number; steerRear: boolean;
   engine: 'front' | 'mid' | 'rear'; horn: string; paintMaterial: string; paintColor: string;
   /** Recorded engine id ('' = synth) and its pitch multiplier. */
@@ -459,16 +475,15 @@ function bodyRegion(m: Model, t: number, car: THREE.Box3) {
   return x > 0 ? 'body_left' : 'body_right';
 }
 
-export function defaultSettings(m: Model, preset: PresetName = 'Sedan'): Settings {
+export function defaultSettings(m: Model): Settings {
   // A material named like paint wins. Otherwise the most-used material, unless it carries a texture: then it's
   // probably the whole car's texture atlas, and painting it would turn the car one solid colour.
   const used = m.materials[[...m.triMat].reduce((acc, k) => { acc[k] = (acc[k] ?? 0) + 1; return acc; }, [] as number[]).reduce((best, c, i, a) => (c > (a[best] ?? 0) ? i : best), 0)];
   const paint = m.materials.find((x) => /paint|body|carpaint|exterior/i.test(x.name)) ?? ((used as THREE.MeshStandardMaterial | undefined)?.map ? undefined : used);
-  const P = PRESETS[preset];
   return {
-    id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude', preset,
-    mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph,
-    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default', engineSound: PRESET_SOUND[preset], enginePitch: 1,
+    id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude',
+    mass: 1350, drivetrain: 'RWD', toughness: 1, topSpeedKph: 185, hp: 180, redlineRpm: 6800, gearCount: 5, shiftTime: 0.3, stiffness: 26, restLength: 0.35,
+    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default', engineSound: 'sedan', enginePitch: 1,
     paintMaterial: paint?.name ?? '', paintColor: '#c8321e', wheelRadius: {}, wheelCenter: {},
   };
 }
@@ -522,7 +537,6 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
   };
   for (const [id, tris] of byPart) mesh(id, tris);
 
-  const P = PRESETS[s.preset];
   const frontAxle = Math.max(...wheels.map((w) => w.center.z));
   const isFront = (w: WheelInfo) => w.center.z > frontAxle - 0.5;
   const defWheels = wheels.map((w) => {
@@ -530,7 +544,7 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
     mesh(w.id, trisOf(m, w.piece), w.center);
     return {
       part: w.id, node: w.id, radius,
-      position: [w.center.x, w.center.y + P.restLength * SAG, w.center.z].map((x) => Math.round(x * 1000) / 1000) as [number, number, number],
+      position: [w.center.x, w.center.y + s.restLength * SAG, w.center.z].map((x) => Math.round(x * 1000) / 1000) as [number, number, number],
       steer: s.steerRear ? !isFront(w) : isFront(w),
       drive: s.drivetrain === 'AWD' || (s.drivetrain === 'FWD') === isFront(w),
     };
@@ -545,14 +559,12 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
   const skip = (t: number) => wheelOf.has(m.piece[t]!);
   const def = CarDefSchema.parse({
     id: s.id, name: s.name, blurb: s.blurb, rating: s.rating, mass: s.mass, centerOfMass: s.centerOfMass, drivetrain: s.drivetrain,
-    torqueCurve: P.torqueCurve, idleRpm: P.idleRpm, redlineRpm: P.redlineRpm, gears: P.gears, reverseRatio: P.reverseRatio, finalDrive: P.finalDrive,
-    shiftUpRpm: P.shiftUpRpm, shiftDownRpm: P.shiftDownRpm, efficiency: P.efficiency, brakeForce: P.brakeForce * (s.mass / P.mass),
-    maxSteerDeg: P.maxSteerDeg, topSpeedKph: s.topSpeedKph, toughness: s.toughness, horn: s.horn, paintColor: s.paintColor,
+    ...powertrain(s, defWheels[0]!.radius), brakeForce: 0.04 * s.mass, maxSteerDeg: 34, topSpeedKph: s.topSpeedKph, toughness: s.toughness, horn: s.horn, paintColor: s.paintColor,
     ...(s.engineSound ? { engineSound: s.engineSound } : {}), ...(s.enginePitch !== 1 ? { enginePitch: s.enginePitch } : {}),
     paintMaterial: s.paintMaterial, model: 'car.glb',
     parts,
     colliders: hulls(m, s.hullCount, skip).map((points) => ({ type: 'hull', points })),
-    suspension: { restLength: P.restLength, maxTravel: 0.3, stiffness: P.stiffness, compression: 2.6, relaxation: 3.4, maxForce: 40000 * (s.mass / 1300), frictionSlip: 2.2, sideFrictionStiffness: 1 },
+    suspension: { restLength: s.restLength, maxTravel: 0.3, stiffness: s.stiffness, compression: 2.6, relaxation: 3.4, maxForce: 40000 * (s.mass / 1300), frictionSlip: 2.2, sideFrictionStiffness: 1 },
     wheels: defWheels,
   });
   return { def, scene };
@@ -584,12 +596,12 @@ export function importCar(root: THREE.Object3D, def: CarDef): { model: Model; se
   // Body panels (body_front, roof...) are re-derived on build; every other node name is its tag.
   m.pieces.forEach((p) => { p.tag = /^(body_|roof$)/.test(p.name) ? '' : p.name; });
 
-  const preset = (Object.keys(PRESETS) as PresetName[]).find((k) => JSON.stringify(PRESETS[k].torqueCurve) === JSON.stringify(def.torqueCurve)) ?? 'Sedan';
-  const s = defaultSettings(m, preset);
+  const s = defaultSettings(m);
   const ez = def.parts.find((p) => p.type === 'engine')?.zone?.center[2] ?? 0, len = bounds(m).getSize(new THREE.Vector3()).z;
   Object.assign(s, {
     id: def.id, name: def.name, blurb: def.blurb, rating: def.rating, mass: def.mass, drivetrain: def.drivetrain, toughness: def.toughness,
-    topSpeedKph: def.topSpeedKph, centerOfMass: [...def.centerOfMass], hullCount: def.colliders.length, horn: def.horn,
+    topSpeedKph: def.topSpeedKph, hp: peakHp(def.torqueCurve), redlineRpm: def.redlineRpm, gearCount: def.gears.length, shiftTime: def.shiftTime ?? 0,
+    stiffness: def.suspension.stiffness, restLength: def.suspension.restLength, centerOfMass: [...def.centerOfMass], hullCount: def.colliders.length, horn: def.horn,
     paintMaterial: def.paintMaterial ?? s.paintMaterial, paintColor: def.paintColor, engineSound: def.engineSound ?? '', enginePitch: def.enginePitch ?? 1,
     engine: ez > len * 0.1 ? 'front' : ez < -len * 0.1 ? 'rear' : 'mid',
   });
