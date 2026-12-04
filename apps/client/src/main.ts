@@ -26,6 +26,8 @@ import { currentUnits, initSettings } from './settingsUi.ts';
 import { showSpeed, speedUnit } from './settings.ts';
 import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
+import { goOnline } from './online.ts';
+import { openGallery } from './gallery.ts';
 import * as ui from './ui.ts';
 import { loadGarage } from './carAsset.ts';
 import { endpoint } from './net/session.ts';
@@ -182,6 +184,9 @@ let killCamTarget: string | null = null;
 let voice: VoiceChat | undefined;
 let voiceView: ui.VoiceView | undefined;
 let micTesting = false;
+/** Free drive: a private room with no match controls, no voice and no code to share. */
+let solo = false;
+let leaving = false;
 let goneSeen = 0;
 const remoteBoost = new Map<string, boolean>();
 
@@ -332,6 +337,8 @@ async function join() {
   let error: string | undefined, pick: 'single' | 'multi' | undefined, singleFailed = false;
   for (;;) {
     const code = roomCodeFromUrl();
+    // This tab's own Free drive room (a reload or a redeploy): straight back into it.
+    if (code && code === sessionStorage.getItem('solo')) pick = 'single';
     // An invite link (/r/CODE) or a rejoin already says multiplayer; otherwise the loading screen asks.
     if (!auto && !code && !pick) pick = await chooseMode(false);
     const saved = { nickname: localStorage.getItem('nickname') || 'Driver', password: localStorage.getItem('password') ?? '', code: undefined as string | undefined };
@@ -343,10 +350,15 @@ async function join() {
     showLoading(target ? `Joining room ${target}…` : pick === 'single' ? 'Starting your game…' : 'Creating your room…');
     try {
       room = await connect(target, form.nickname, form.password, auto);
+      solo = pick === 'single';
+      if (solo) sessionStorage.setItem('solo', room.roomId); else sessionStorage.removeItem('solo');
+      if (!solo) void goOnline(form.nickname, form.password);
       break;
     } catch (e) {
-      error = /password/i.test(String(e)) ? 'Wrong password.' : target ? `Couldn't join ${target}. Maybe it ended? Leave the code off to start a new room.` : String(e);
+      error = /password/i.test(String(e)) ? 'Wrong password.' : target ? `Couldn't join ${target}. Maybe it ended? Check the code, or start a new room.` : String(e);
       if (code && !/password/i.test(String(e))) history.replaceState(null, '', '/');
+      // Our Free drive room is gone: quietly start a new one.
+      if (pick === 'single' && code && !/password/i.test(String(e))) { sessionStorage.removeItem('solo'); error = undefined; auto = false; continue; }
       singleFailed = pick === 'single';
       auto = false;
     }
@@ -358,7 +370,7 @@ async function join() {
   conn.send = (d: Uint8Array) => { netStats.addUp(d.byteLength); send(d); };
   conn.events.onmessage = (e: MessageEvent) => { netStats.addDown((e.data as ArrayBuffer).byteLength ?? 0); onmessage?.(e); };
   setInterval(() => room?.ping((ms) => { ping = ms; }), 2000);
-  status.textContent = `${map.name} · room ${room.roomId}`;
+  status.textContent = solo ? `${map.name} · free drive` : `${map.name} · room ${room.roomId}`;
   room.onMessage(MSG.snapshot, (bytes: Uint8Array) => {
     const s = decodeSnapshot(bytes, 1);
     const id = [...(state()?.players.entries() ?? [])].find(([, p]) => p.slot === bytes[0])?.[0];
@@ -402,14 +414,14 @@ async function join() {
   room.onDrop(() => netBanner('Connection lost — reconnecting…'));
   room.onReconnect(() => netBanner(''));
   const code = room.roomId;
-  room.onLeave(() => { status.textContent = `${map.name} · disconnected`; void serverLost(code); });
+  room.onLeave(() => { if (leaving) return; status.textContent = `${map.name} · disconnected`; void serverLost(code); });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
   spawnLocal(myPlayer()!.life);
   hideLoading();
   for (let i = 0; i < botsWanted; i++) await addBot();
   // Voice: token from our server, then LiveKit (the mic prompt appears here, as the spec's join flow says).
   voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
-  if (info.voice) {
+  if (info.voice && !solo) {
     try {
       const { token, url } = await fetchVoiceToken(room);
       voice = new VoiceChat(audio);
@@ -438,6 +450,17 @@ const lobby: ui.LobbyHandlers = {
   mute: (id) => { if (!voice) return; if (voice.muted.has(id)) voice.muted.delete(id); else voice.muted.add(id); },
   micMode: (m) => voice?.setMode(m),
   micTest: (on) => { micTesting = on; voice?.micTest(on); },
+  gallery: () => {
+    const p = myPlayer();
+    void openGallery([...garage.values()], p?.car ?? DEFAULT_CAR, p?.color ?? '').then((id) => { if (id) lobby.car(id); });
+  },
+  leave: () => {
+    leaving = true;
+    sessionStorage.removeItem('solo');
+    voice?.disconnect();
+    // Leave for real (so the server frees the seat now), but don't hang on it.
+    void Promise.race([room?.leave(true), new Promise((r) => setTimeout(r, 1500))]).finally(() => location.assign('/'));
+  },
 };
 
 /** Host only: open a bot's connection. The room is capped at maxPlayers, bots included. */
@@ -872,7 +895,7 @@ renderer.setAnimationLoop((now) => {
     voiceView = { enabled: true, error: '', mode: voice.mode, muted: voice.muted, speaking: voice.speaking, testing: micTesting, level: voice.micLevel };
   }
   if (st && room) {
-    ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView);
+    ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView, solo);
     ui.renderModeBar(st, me);
     if (st.phase !== 'results') { results = undefined; replay.stop(); }
     ui.renderResults(st, me, results, () => room?.send(MSG.host, { action: 'again' }));

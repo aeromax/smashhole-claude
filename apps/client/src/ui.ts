@@ -29,10 +29,9 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
   $('#join-back').hidden = !o.back;
   const codeInput = $<HTMLInputElement>('#room-code');
   codeInput.value = '';
-  codeInput.oninput = () => { $('#join-go').textContent = o.code ? 'Join' : codeInput.value.trim() ? 'Join room' : 'Create room'; };
   $('#join-title').textContent = o.code ? `Join room ${o.code}` : names.name;
-  $('#join-sub').textContent = o.code ? `Welcome to the ${names.mainEvent}.` : `Start a room, send the link, wreck your friends. The ${names.mainEvent} awaits.`;
-  $('#join-go').textContent = o.code ? 'Join' : 'Create room';
+  $('#join-sub').textContent = o.code ? `Welcome to the ${names.mainEvent}.` : `Start a room and send the link, or join a friend's with their code. The ${names.mainEvent} awaits.`;
+  $('#join-go').textContent = o.code ? 'Join' : 'Start a room';
   $('#password-row').hidden = !o.passwordRequired;
   $('#join-error').textContent = o.error ?? '';
   const nick = $<HTMLInputElement>('#nickname');
@@ -43,17 +42,21 @@ export function showJoin(o: { code?: string; passwordRequired: boolean; error?: 
     $('#join-back').onclick = () => { form.hidden = true; resolve(null); };
     form.onsubmit = (e) => {
       e.preventDefault();
+      // Two ways out of the form: "Start a room" (ignores the code box) or "Join room" (needs a code).
+      const joining = (e.submitter as HTMLElement | null)?.dataset.intent === 'join';
+      const code = joining ? codeInput.value.trim().toUpperCase() : '';
+      if (joining && !/^[A-Z]{4}$/.test(code)) { $('#join-error').textContent = 'Enter your friend\'s 4-letter room code.'; codeInput.focus(); return; }
       const nickname = nick.value.trim().slice(0, 20);
       const password = $<HTMLInputElement>('#password').value;
       localStorage.setItem('nickname', nickname);
       localStorage.setItem('password', password);
       form.hidden = true;
-      resolve({ nickname, password, code: codeInput.value.trim().toUpperCase() || undefined });
+      resolve({ nickname, password, code: code || undefined });
     };
   });
 }
 
-export interface LobbyHandlers { addBot(): void; removeBot(): void; filth(r: Rating): void; mutators(ids: MutatorId[]): void; randomMutators(): void; again(): void; color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void }
+export interface LobbyHandlers { addBot(): void; removeBot(): void; filth(r: Rating): void; mutators(ids: MutatorId[]): void; randomMutators(): void; again(): void; color(c: string): void; car(id: string): void; ready(r: boolean): void; start(mode: ModeId): void; map(id: string): void; mute(id: string): void; micMode(m: 'open' | 'ptt'): void; micTest(on: boolean): void; leave(): void; gallery(): void }
 export interface VoiceView { enabled: boolean; error: string; mode: 'open' | 'ptt'; muted: Set<string>; speaking: Set<string>; testing: boolean; level: number }
 const voiceIcon = (v: VoiceView | undefined, id: string) => (!v?.enabled ? '' : v.speaking.has(id) ? '<span class="tag talk" aria-label="talking">🔊</span>' : '');
 const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabled || id === me ? ''
@@ -61,14 +64,21 @@ const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabl
 
 export interface GarageEntry { id: string; name: string; blurb: string }
 
-export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, garage: GarageEntry[], v?: VoiceView) {
+/** `solo`: Free drive — just your car, the map and a way back to the menu. */
+export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, garage: GarageEntry[], v?: VoiceView, solo = false) {
   const el = $('#lobby');
   el.hidden = st.phase !== 'lobby';
   if (el.hidden) return;
   const mine = st.players.get(me);
   const host = st.hostId === me;
   const link = `${location.origin}/r/${code}`;
-  const html = `
+  const mapPick = `<select data-act="map" aria-label="Map">${Object.values(maps).filter((m) => m.modes.includes('free-roam')).map((m) => `<option value="${esc(m.id)}"${m.id === st.mapId ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
+  const garageHtml = `<h3>Garage</h3>
+    <button class="ghost" data-act="gallery">🚗 ${esc(garage.find((c) => c.id === mine?.car)?.name ?? 'Choose a car')} · change</button>
+    <p style="margin:0;opacity:.7;font-size:12px">${esc(garage.find((c) => c.id === mine?.car)?.blurb ?? '')}</p>
+    <h3>Paint</h3>
+    <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>`;
+  const html = solo ? `<h3>Map</h3>${mapPick}${garageHtml}<button class="ghost" data-act="leave">Main menu</button>` : `
     <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
     <h3>Drivers (${st.players.size}/8)</h3>
     <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
@@ -78,13 +88,9 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
       <div class="row"><button class="${v.mode === 'open' ? '' : 'ghost'}" data-mic="open">Open mic</button><button class="${v.mode === 'ptt' ? '' : 'ghost'}" data-mic="ptt">Push to talk (V)</button></div>
       <div class="row"><button class="ghost" data-act="mictest">${v.testing ? 'Stop mic test' : 'Mic test'}</button><meter id="miclevel" min="0" max="0.3" value="0" aria-label="Mic level" ${v.testing ? '' : 'hidden'}></meter></div>
       <p style="margin:0;opacity:.7;font-size:12px">Hold <kbd>T</kbd> for team radio. Nearby drivers hear you in 3D.</p>`}
-    <h3>Garage</h3>
-    <select data-act="car" aria-label="Car">${garage.map((c) => `<option value="${esc(c.id)}"${mine?.car === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-    <p style="margin:0;opacity:.7;font-size:12px">${esc(garage.find((c) => c.id === mine?.car)?.blurb ?? '')}</p>
-    <h3>Paint</h3>
-    <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>
+    ${garageHtml}
     <button data-act="ready" class="${mine?.ready ? 'ghost' : ''}">${mine?.ready ? 'Not ready' : 'Ready up'}</button>
-    ${host ? `<h3>Host</h3><div class="row"><select data-act="map" aria-label="Map">${Object.values(maps).filter((m) => m.modes.includes('free-roam')).map((m) => `<option value="${esc(m.id)}"${m.id === st.mapId ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+    ${host ? `<h3>Host</h3><div class="row">${mapPick}</div>
       <div class="row"><select data-act="mode" aria-label="Game mode">${MODES.filter((m) => m !== 'free-roam').map((m) => `<option value="${m}">${esc(modeName(m))}</option>`).join('')}</select>
       <button data-act="start">Start</button></div>
       <div class="row"><button class="ghost" data-act="add-bot"${st.players.size >= 8 ? ' disabled' : ''}>Add bot</button>
@@ -94,7 +100,8 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
       : `<p style="margin:0;opacity:.7">${esc(st.filth)}</p>`}
     <h3>Mutators</h3>
     <div class="mutators" role="group" aria-label="Mutators">${MUTATOR_IDS.map((id) => `<label title="${esc(mutatorsConfig.mutators[id].blurb)}"><input type="checkbox" data-mut="${id}"${st.mutators.split(',').includes(id) ? ' checked' : ''}${host ? '' : ' disabled'} /> ${esc(mutatorsConfig.mutators[id].name)}</label>`).join('')}</div>
-    ${host ? '<button class="ghost" data-act="random-mutators">Random 2</button>' : ''}`;
+    ${host ? '<button class="ghost" data-act="random-mutators">Random 2</button>' : ''}
+    <button class="ghost" data-act="leave">Leave room</button>`;
   // Called every frame: only touch the DOM when something changed, so buttons stay put for hover, focus and clicks.
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   const meter = el.querySelector<HTMLMeterElement>('#miclevel');
@@ -117,6 +124,8 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     else if (t.dataset.act === 'random-mutators') h.randomMutators();
     else if (t.dataset.act === 'add-bot') h.addBot();
     else if (t.dataset.act === 'remove-bot') h.removeBot();
+    else if (t.dataset.act === 'leave') h.leave();
+    else if (t.dataset.act === 'gallery') h.gallery();
     else if (t.dataset.act === 'start') h.start($<HTMLSelectElement>('#lobby select[data-act=mode]').value as ModeId);
     else if (t.dataset.act === 'copy') {
       void navigator.clipboard?.writeText(link);

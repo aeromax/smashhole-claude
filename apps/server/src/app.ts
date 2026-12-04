@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { CUES, netConfig, serverConfig } from '@smashhole/shared';
+import { CUES, ONLINE, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
+import { OnlineRoom } from './rooms/OnlineRoom.ts';
 import { voiceEnv } from './voice.ts';
 import { carModelPath, isAdmin, listCars, publishCar } from './cars.ts';
 
@@ -75,5 +76,6 @@ export function createServer() {
     },
   });
   server.define(serverConfig.roomName, MatchRoom);
+  server.define(ONLINE.room, OnlineRoom);
   return server;
 }
