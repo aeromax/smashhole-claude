@@ -115,7 +115,6 @@ const TAGS = ['', 'hood', 'trunk', 'door_FL', 'door_FR', 'door_RL', 'door_RR', '
   'spoiler', 'glass_front', 'glass_rear', 'glass_left', 'glass_right', 'light_FL', 'light_FR', 'light_RL', 'light_RR', 'wheel'];
 const tagOptions = (cur: string) => [...new Set([...TAGS, cur])].map((t) => `<option value="${esc(t)}"${t === cur ? ' selected' : ''}>${esc(t) || 'body (auto)'}</option>`).join('');
 $('#newtag').innerHTML = tagOptions('hood');
-$('#preset').innerHTML = Object.keys(prep.PRESETS).map((p) => `<option>${p}</option>`).join('');
 
 // ---- Import ------------------------------------------------------------------------------------------------------
 async function loadFile(file: File) {
@@ -442,9 +441,10 @@ $('#show-colliders').onchange = () => drawExtras();
 
 // ---- Physics + paint + publish fields ----------------------------------------------------------------------------
 const fields: [string, keyof prep.Settings, 'n' | 's', number?][] = [
-  ['#mass', 'mass', 'n', LB], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n', MPH], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
+  ['#mass', 'mass', 'n', LB], ['#drivetrain', 'drivetrain', 's'], ['#topspeed', 'topSpeedKph', 'n', MPH], ['#hp', 'hp', 'n'], ['#redline', 'redlineRpm', 'n'], ['#gears', 'gearCount', 'n'], ['#shifttime', 'shiftTime', 'n'],
+  ['#stiffness', 'stiffness', 'n'], ['#ride', 'restLength', 'n', IN], ['#toughness', 'toughness', 'n'], ['#engine', 'engine', 's'],
   ['#hulls', 'hullCount', 'n'], ['#horn', 'horn', 's'], ['#enginesound', 'engineSound', 's'], ['#enginepitch', 'enginePitch', 'n'], ['#paintmat', 'paintMaterial', 's'], ['#paintcolor', 'paintColor', 's'],
-  ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'], ['#preset', 'preset', 's'],
+  ['#car-id', 'id', 's'], ['#car-name', 'name', 's'], ['#car-blurb', 'blurb', 's'], ['#rating', 'rating', 's'],
 ];
 /** Fill the Engine sound dropdown from the server (built-in and uploaded banks), keeping the car's pick. */
 async function loadEngineSounds() {
@@ -481,11 +481,6 @@ for (const [sel, key, kind, f] of fields) {
     if (!settings) return;
     const v = ($(sel) as HTMLInputElement).value;
     (settings as unknown as Record<string, unknown>)[key] = kind === 'n' ? Number(v) / (f ?? 1) : v;
-    if (key === 'preset') {
-      const P = prep.PRESETS[settings.preset];
-      Object.assign(settings, { mass: P.mass, drivetrain: P.drivetrain, toughness: P.toughness, topSpeedKph: P.topSpeedKph, engineSound: prep.PRESET_SOUND[settings.preset] });
-      syncInputs();
-    }
     if (key === 'hullCount') drawExtras();
     liveUpdate();
   });

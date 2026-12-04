@@ -10,10 +10,10 @@ const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
 
-function setup(position: [number, number, number], yaw: number) {
+function setup(position: [number, number, number], yaw: number, def = car) {
   const world = createWorld(R, physicsConfig);
   buildMapPhysics(R, world, map);
-  const v = new Vehicle(R, world, car, physicsConfig, { position, yaw });
+  const v = new Vehicle(R, world, def, physicsConfig, { position, yaw });
   const run = (seconds: number, input: DriveInput = NO_INPUT, each?: () => void) => {
     for (let i = 0; i < seconds / dt; i++) { v.step(input, dt); world.step(); each?.(); }
   };
@@ -35,6 +35,13 @@ describe('drivetrain', () => {
 });
 
 describe('vehicle', () => {
+  it('accelerates harder with more power and loses time to slow shifts', () => {
+    const speedAfter = (def: typeof car) => { const { v, run } = setup([-20, 1, -36], 0, def); run(1); run(6, full()); return v.speed; };
+    const base = speedAfter(car);
+    expect(speedAfter({ ...car, torqueCurve: car.torqueCurve.map(([r, t]) => [r, t * 2]) })).toBeGreaterThan(base * 1.15);
+    expect(speedAfter({ ...car, shiftTime: 0.6 })).toBeLessThan(base * 0.95);
+  });
+
   it('settles on its suspension and stays put', () => {
     const { v, run } = setup([0, 1, -30], 0);
     run(2);

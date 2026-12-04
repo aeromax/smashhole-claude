@@ -21,7 +21,7 @@ export function createWorld(R: Rapier, cfg: PhysicsConfig) {
 /** Static colliders for one map on a single fixed body, plus loose hay bales and The Plate's ring colliders. */
 export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
-  const floor = map.arena ? 300 : map.ground ? map.ground.size / 2 : 0;
+  const floor = map.arena ? Math.max(300, map.arena.radiusX + 20, map.arena.radiusZ + 20) : map.ground ? map.ground.size / 2 : 0;
   if (floor) world.createCollider(R.ColliderDesc.cuboid(floor, 0.5, floor).setTranslation(0, -0.5, 0).setFriction(1), ground);
   for (const b of map.blocks) {
     if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(b.friction), ground);

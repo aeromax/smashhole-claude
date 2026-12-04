@@ -25,6 +25,8 @@ export class Vehicle {
   gear = 0;
   reversing = false;
   rpm: number;
+  /** Seconds left in the current gear change (no drive while shifting). */
+  shifting = 0;
   steer = 0;
   throttleOut = 0;
   /** Engine power multiplier from damage (1 = healthy). */
@@ -135,7 +137,9 @@ export class Vehicle {
     const radius = def.wheels[0]!.radius;
     const ratio = this.reversing ? def.reverseRatio : def.gears[this.gear]!;
     const wheelRpm = rpmFromSpeed(def, speed, ratio, radius);
-    if (!this.reversing) this.gear = autoShift(def, this.gear, wheelRpm);
+    const next = this.reversing ? this.gear : autoShift(def, this.gear, wheelRpm);
+    if (next !== this.gear) { this.gear = next; this.shifting = def.shiftTime ?? 0; }
+    this.shifting = Math.max(0, this.shifting - dt);
     // Clutch slip: at low speed the engine revs with the throttle instead of the wheels.
     const target = Math.max(wheelRpm, def.idleRpm + drive * (def.shiftDownRpm - def.idleRpm) * (this.gear === 0 ? 1 : 0));
     this.rpm += (target - this.rpm) * Math.min(1, dt * 12);
@@ -143,7 +147,7 @@ export class Vehicle {
 
     const driven = def.wheels.filter((w) => w.drive).length;
     const limited = absSpeed > topSpeed * (this.reversing ? 0.25 : 1) || this.rpm >= def.redlineRpm - 1;
-    const force = limited ? 0
+    const force = limited || this.shifting > 0 ? 0
       : (torqueAt(def.torqueCurve, this.rpm) * ratio * def.finalDrive * def.efficiency) / radius / driven * drive * this.power * this.torqueScale;
 
     // Steering eases toward the target and narrows at speed.

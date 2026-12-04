@@ -293,6 +293,8 @@ export const CarDefSchema = z.object({
   finalDrive: positive,
   shiftUpRpm: positive,
   shiftDownRpm: positive,
+  /** Seconds of no drive while the gearbox shifts. */
+  shiftTime: z.number().min(0).max(2).optional(),
   efficiency: z.number().min(0).max(1),
   brakeForce: positive,
   maxSteerDeg: positive,
