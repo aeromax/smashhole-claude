@@ -47,6 +47,8 @@ describe('Car Prep pipeline', () => {
     const { def, scene } = buildCar(m, { ...defaultSettings(m, 'Shitbox'), id: 'shitbox' });
     expect(def.paintMaterial).toBe('Body_Paint');
     expect(def.colliders).toHaveLength(4);
+    expect([def.engineSound, def.enginePitch]).toEqual(['shitbox', undefined]);
+    expect(buildCar(m, { ...defaultSettings(m), id: 'x', engineSound: '', enginePitch: 0.8 }).def).toMatchObject({ enginePitch: 0.8 });
     expect(def.wheels.filter((w) => w.steer).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']);
     expect(def.wheels.filter((w) => w.drive).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']); // FWD preset
     const ids = def.parts.map((p) => p.id);
