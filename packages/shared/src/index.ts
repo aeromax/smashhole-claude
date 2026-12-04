@@ -26,6 +26,7 @@ import botsJson from '../../../content/config/bots.json' with { type: 'json' };
 import mutatorsJson from '../../../content/config/mutators.json' with { type: 'json' };
 import junkyardJson from '../../../content/maps/junkyard/map.json' with { type: 'json' };
 import quarryPitJson from '../../../content/maps/quarry-pit/map.json' with { type: 'json' };
+import deadMallJson from '../../../content/maps/dead-mall/map.json' with { type: 'json' };
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
@@ -63,6 +64,7 @@ export const maps: Record<string, MapDef> = {
   'stunt-quarry': parseConfig('maps/stunt-quarry/map.json', MapDefSchema, stuntQuarryJson),
   junkyard: parseConfig('maps/junkyard/map.json', MapDefSchema, junkyardJson),
   'quarry-pit': parseConfig('maps/quarry-pit/map.json', MapDefSchema, quarryPitJson),
+  'dead-mall': parseConfig('maps/dead-mall/map.json', MapDefSchema, deadMallJson),
 };
 /** The lobby map, and the map each mode plays on (first map that lists it). */
 export const LOBBY_MAP = 'the-pit';
