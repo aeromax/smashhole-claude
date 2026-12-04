@@ -91,22 +91,44 @@ async function loadFile(file: File) {
   const buf = await file.arrayBuffer();
   const root = /\.fbx$/i.test(file.name) ? new FBXLoader().parse(buf, '') : (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, '')).scene;
   model = prep.importScene(root);
-  source = root;
-  wrapper.clear(); wrapper.add(root);
   orient = prep.autoOrient(model, Number($('#length').value));
   settings = prep.defaultSettings(model);
   prep.autoSplit(model);
   prep.autoTag(model);
-  wheels = prep.detectWheels(model);
-  selected.clear(); paint.clear(); neighbours = null; placing = null;
   const id = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-car';
   Object.assign(settings, { id, name: id.replace(/(^|-)(\w)/g, (_, s: string, c: string) => `${s ? ' ' : ''}${c.toUpperCase()}`) });
-  $('#paintmat').innerHTML = model.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  opened(root, file.name);
+}
+/** A model and its settings are in: reset the editor around them. */
+function opened(root: THREE.Object3D, label: string) {
+  source = root;
+  wrapper.clear(); wrapper.add(root);
+  wheels = prep.detectWheels(model!);
+  selected.clear(); paint.clear(); neighbours = null; placing = null;
+  $('#paintmat').innerHTML = model!.materials.map((m) => `<option${m.name === settings.paintMaterial ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
   $('#drop').hidden = true;
   geometryChanged();
   syncInputs();
-  status(`${file.name}: ${prep.triCount(model).toLocaleString()} triangles, ${prep.livePieces(model).length} pieces, ${wheels.length} wheels found.`, wheels.length >= 4 ? 'ok' : '');
+  status(`${label}: ${prep.triCount(model!).toLocaleString()} triangles, ${prep.livePieces(model!).length} pieces, ${wheels.length} wheels found.`, wheels.length >= 4 ? 'ok' : '');
 }
+
+// ---- Edit a garage car: its published model and car.json back into the editor; Publish saves over it. ----------
+const garageList = fetch(`${endpoint}/api/cars`).then((r) => r.json() as Promise<{ def: CarDef; v: number }[]>).then((l) => l.filter((c) => c.def.model));
+void garageList.then((l) => { $('#garage').innerHTML = `<option value="">Pick a car…</option>${l.map((c) => `<option value="${esc(c.def.id)}">${esc(c.def.name)} (${esc(c.def.id)})</option>`).join('')}`; })
+  .catch(() => status('Garage list unavailable.', 'bad'));
+async function editCar(id: string) {
+  const car = (await garageList).find((c) => c.def.id === id);
+  if (!car) return;
+  status(`Loading ${car.def.name}…`);
+  const root = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${endpoint}/content/cars/${id}/${car.def.model}?v=${car.v}`)).scene;
+  ({ model, settings } = prep.importCar(root, car.def));
+  // Shown as loaded: wheel nodes need their centres back for the materials view.
+  for (const w of car.def.wheels) root.getObjectByName(w.node ?? '')?.position.add(new THREE.Vector3(w.position[0], w.position[1] - car.def.suspension.restLength * prep.SAG, w.position[2]));
+  orient = new THREE.Matrix4();
+  $('#length').value = prep.bounds(model).getSize(new THREE.Vector3()).z.toFixed(2);
+  opened(root, `Editing ${car.def.name}`);
+}
+$('#edit').onclick = () => { const id = $<HTMLSelectElement>('#garage').value; if (id) void editCar(id).catch((e) => status(String(e), 'bad')); };
 $('#file').addEventListener('change', () => { const f = $('#file').files?.[0]; if (f) void loadFile(f).catch((e) => status(String(e), 'bad')); });
 canvas.parentElement!.addEventListener('dragover', (e) => e.preventDefault());
 canvas.parentElement!.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void loadFile(f).catch((err) => status(String(err), 'bad')); });

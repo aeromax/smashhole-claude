@@ -546,3 +546,51 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
   });
   return { def, scene };
 }
+
+// ---- Editing a published car ------------------------------------------------------------------------------------
+
+/**
+ * A published car back into the editor: its glb scene (one node per part, wheels centred on their own origin) and
+ * its car.json. Returns the model in car space, tagged by node, and the settings that rebuild the same car.
+ */
+export function importCar(root: THREE.Object3D, def: CarDef): { model: Model; settings: Settings } {
+  // Name every mesh after the part/wheel node above it, so a multi-material part stays one tag.
+  const wanted = new Set([...def.parts.map((p) => p.node), ...def.wheels.map((w) => w.node)].filter(Boolean));
+  root.traverse((o) => {
+    let n: THREE.Object3D | null = o;
+    while (n && !wanted.has(n.name)) n = n.parent;
+    if (n) o.name = n.name;
+  });
+  const m = importScene(root);
+  const rest = def.suspension.restLength * SAG;
+  const centre = new Map(def.wheels.filter((w) => w.node).map((w) => [w.node!, new THREE.Vector3(w.position[0], w.position[1] - rest, w.position[2])]));
+  // Wheel meshes were built around the wheel centre: move them back onto the car.
+  const moved = new Uint8Array(m.pos.length / 3);
+  for (let t = 0; t < triCount(m); t++) {
+    const c = centre.get(m.nodeNames[m.triNode[t]!]!);
+    if (c) for (let k = 0; k < 3; k++) { const v = m.index[t * 3 + k]!; if (!moved[v]) { moved[v] = 1; m.pos[v * 3]! += c.x; m.pos[v * 3 + 1]! += c.y; m.pos[v * 3 + 2]! += c.z; } }
+  }
+  // Body panels (body_front, roof...) are re-derived on build; every other node name is its tag.
+  m.pieces.forEach((p) => { p.tag = /^(body_|roof$)/.test(p.name) ? '' : p.name; });
+
+  const preset = (Object.keys(PRESETS) as PresetName[]).find((k) => JSON.stringify(PRESETS[k].torqueCurve) === JSON.stringify(def.torqueCurve)) ?? 'Sedan';
+  const s = defaultSettings(m, preset);
+  const ez = def.parts.find((p) => p.type === 'engine')?.zone?.center[2] ?? 0, len = bounds(m).getSize(new THREE.Vector3()).z;
+  Object.assign(s, {
+    id: def.id, name: def.name, blurb: def.blurb, rating: def.rating, mass: def.mass, drivetrain: def.drivetrain, toughness: def.toughness,
+    topSpeedKph: def.topSpeedKph, centerOfMass: [...def.centerOfMass], hullCount: def.colliders.length, horn: def.horn,
+    paintMaterial: def.paintMaterial ?? s.paintMaterial, paintColor: def.paintColor, engineSound: def.engineSound ?? '', enginePitch: def.enginePitch ?? 1,
+    engine: ez > len * 0.1 ? 'front' : ez < -len * 0.1 ? 'rear' : 'mid',
+  });
+  const front = Math.max(...def.wheels.map((w) => w.position[2]));
+  s.steerRear = def.wheels.some((w) => w.steer && w.position[2] < front - 0.5);
+  // Wheel radius and hand-placed centres: keep whatever differs from what detection finds.
+  for (const w of detectWheels(m)) {
+    const d = def.wheels.find((x) => x.node === w.id);
+    if (!d) continue;
+    s.wheelRadius[w.id] = d.radius;
+    const c = centre.get(w.id)!;
+    if (c.distanceTo(w.center) > 0.005) s.wheelCenter[w.id] = c.toArray() as [number, number, number];
+  }
+  return { model: m, settings: s };
+}
