@@ -289,15 +289,20 @@ function moveCursor(e: PointerEvent) {
   cursor.scale.setScalar(Number($<HTMLInputElement>('#brush').value));
 }
 canvas.addEventListener('pointerleave', () => { cursor.visible = false; });
+// The brush takes the triangle under the cursor plus every front-facing triangle with any part inside the brush
+// radius (closest point, not centroid: long thin triangles have centroids far from where you click).
+const triA = new THREE.Vector3(), triB = new THREE.Vector3(), triC = new THREE.Vector3(), triP = new THREE.Vector3(), tri = new THREE.Triangle();
 function brushAt(e: PointerEvent) {
   const h = hit(e);
-  if (!h || !model) return;
+  if (h?.faceIndex == null || !model) return;
+  const src = overlay.geometry.getAttribute('position').array as Float32Array;
   const r = Number($('#brush').value), r2b = r * r, p = h.point, d = ray.ray.direction;
+  const mark = (t: number) => { if (down?.shift) paint.delete(t); else paint.add(t); };
+  mark(h.faceIndex);
   for (let t = 0; t < centroids.length / 3; t++) {
-    const dx = centroids[t * 3]! - p.x, dy = centroids[t * 3 + 1]! - p.y, dz = centroids[t * 3 + 2]! - p.z;
-    if (dx * dx + dy * dy + dz * dz > r2b) continue;
     if (normals[t * 3]! * d.x + normals[t * 3 + 1]! * d.y + normals[t * 3 + 2]! * d.z > 0.3) continue; // back faces
-    if (down?.shift) paint.delete(t); else paint.add(t);
+    tri.set(triA.fromArray(src, t * 9), triB.fromArray(src, t * 9 + 3), triC.fromArray(src, t * 9 + 6));
+    if (tri.closestPointToPoint(p, triP).distanceToSquared(p) <= r2b) mark(t);
   }
   piecesChanged();
 }
@@ -330,7 +335,11 @@ canvas.addEventListener('pointerup', (e) => {
     down = null;
     return;
   }
-  if (tool === 'select' && moved < 4) { const h = hit(e); if (h?.faceIndex != null) pick(model.piece[h.faceIndex]!, e.shiftKey); }
+  if (tool === 'select' && moved < 4) {
+    const h = hit(e), t = h?.faceIndex;
+    if (t != null && e.altKey) { if (!paint.delete(t) && !e.shiftKey) paint.add(t); piecesChanged(); } // one triangle
+    else if (t != null) pick(model.piece[t]!, e.shiftKey);
+  }
   if (tool === 'box') {
     $('#boxsel').style.display = 'none';
     const r = canvas.getBoundingClientRect();
