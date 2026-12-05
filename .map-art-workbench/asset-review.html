@@ -23,14 +23,20 @@ window.review = (position, target, fov) => {
   sun.position.copy(center).add(offset);
   renderer.render(scene,camera);
   const draws = renderer.info.render.calls;
-  let count=0, normal=0, sign=0;
+  let count=0, normal=0, sign=0, alpha=0, texture=null, emitted=false, signTriangles=0;
   group.traverse(obj=>{
     if (!obj.isMesh) return;
     count++;
     if (obj.material.normalMap) normal++;
-    if (obj.material.name.includes('aged_sign_faces') || obj.material.name.includes('aged sign faces')) sign++;
+    if (obj.material.name.includes('Galleria storefront cutout artwork')) {
+      sign++;
+      alpha=obj.material.alphaTest;
+      texture=[obj.material.map.image.width,obj.material.map.image.height];
+      emitted=!!obj.material.emissiveMap;
+      signTriangles=obj.geometry.index.count/3;
+    }
   });
-  return {count,normal,sign,draws};
+  return {count,normal,sign,draws,alpha,texture,emitted,signTriangles};
 };
 window.mapLoaded = () => group.children.length > 0;
 </script>
