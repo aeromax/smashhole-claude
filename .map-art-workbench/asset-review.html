@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>Map art review</title>
+<style>html,body,canvas{margin:0;display:block}</style><canvas></canvas>
+<script type="module">
+import { PerspectiveCamera, Vector3 } from 'three';
+import { maps } from '@smashhole/shared';
+import { buildMapView, createRenderer, createScene } from './src/render/arena.ts';
+const id = new URLSearchParams(location.search).get('map');
+const canvas = document.querySelector('canvas');
+const renderer = createRenderer(canvas);
+renderer.setSize(innerWidth, innerHeight);
+const { scene, sun } = createScene(renderer);
+const { group } = buildMapView(maps[id]);
+scene.add(group);
+const camera = new PerspectiveCamera(65, innerWidth/innerHeight,.15,1200);
+window.review = (position, target, fov) => {
+  camera.fov=fov;
+  camera.updateProjectionMatrix();
+  camera.position.set(...position);
+  camera.lookAt(...target);
+  const center=new Vector3(target[0],0,target[2]);
+  const offset=sun.position.clone().sub(sun.target.position);
+  sun.target.position.copy(center);
+  sun.position.copy(center).add(offset);
+  renderer.render(scene,camera);
+  const draws = renderer.info.render.calls;
+  let count=0, normal=0, sign=0;
+  group.traverse(obj=>{
+    if (!obj.isMesh) return;
+    count++;
+    if (obj.material.normalMap) normal++;
+    if (obj.material.name.includes('aged_sign_faces') || obj.material.name.includes('aged sign faces')) sign++;
+  });
+  return {count,normal,sign,draws};
+};
+window.mapLoaded = () => group.children.length > 0;
+</script>
