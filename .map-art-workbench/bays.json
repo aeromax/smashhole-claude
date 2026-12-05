@@ -1,0 +1,902 @@
+[
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": -30,
+    "y": 6.45,
+    "span": 9.8,
+    "height": 1.55,
+    "title": "BRA-HA-HA",
+    "strap": "INTIMATES & APPAREL",
+    "style": "script",
+    "colors": [
+      "#592d47",
+      "#f5c2bc",
+      "#cf7193"
+    ],
+    "status": "",
+    "slug": "bra-ha-ha",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": -18,
+    "y": 4.42,
+    "span": 9.7,
+    "height": 1.64,
+    "title": "HUNG JURY",
+    "strap": "SUITS FOR MEN WHO CAN’T DECIDE",
+    "style": "serif",
+    "colors": [
+      "#282b32",
+      "#eadac0",
+      "#a69672"
+    ],
+    "status": "",
+    "slug": "hung-jury",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": -6,
+    "y": 4.42,
+    "span": 10.8,
+    "height": 1.64,
+    "title": "WAX YOUR KNOB",
+    "strap": "RECORDS  •  TAPES  •  45s",
+    "style": "record",
+    "colors": [
+      "#24242f",
+      "#f0cf86",
+      "#cd615e"
+    ],
+    "status": "",
+    "slug": "wax-your-knob",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 6,
+    "y": 4.42,
+    "span": 10,
+    "height": 1.64,
+    "title": "JOYSTICK JUNCTION",
+    "strap": "GRIP IT.  SHAKE IT.  WIN.",
+    "style": "arcade",
+    "colors": [
+      "#292648",
+      "#b4e1c8",
+      "#e5759e"
+    ],
+    "status": "",
+    "slug": "joystick-junction",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 18,
+    "y": 4.42,
+    "span": 9.7,
+    "height": 1.64,
+    "title": "TIGHT ENDS",
+    "strap": "ATHLETIC SUPPLY",
+    "style": "speed",
+    "colors": [
+      "#174753",
+      "#e7e8d4",
+      "#ed896a"
+    ],
+    "status": "",
+    "slug": "tight-ends",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 30,
+    "y": 4.42,
+    "span": 10.1,
+    "height": 1.64,
+    "title": "BIG JUGS",
+    "strap": "JUICE CO.",
+    "style": "sun",
+    "colors": [
+      "#fa765b",
+      "#fff2cc",
+      "#f4ba57"
+    ],
+    "status": "",
+    "slug": "big-jugs",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": -12,
+    "y": 10.78,
+    "span": 13,
+    "height": 1.24,
+    "title": "SPANK BANK & TRUST",
+    "strap": "MEMBER FDIC  •  EST. 1959",
+    "style": "bank",
+    "colors": [
+      "#354c4a",
+      "#e8d9a9",
+      "#b3a06d"
+    ],
+    "status": "",
+    "slug": "spank-bank-trust",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 4,
+    "y": 10.78,
+    "span": 13.5,
+    "height": 1.24,
+    "title": "GLAMOUR SHOTS",
+    "strap": "OF SHAME",
+    "style": "glamour",
+    "colors": [
+      "#72485c",
+      "#f3d8d5",
+      "#c396b7"
+    ],
+    "status": "",
+    "slug": "glamour-shots",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 18,
+    "y": 10.78,
+    "span": 10.7,
+    "height": 1.24,
+    "title": "MULLET OVER",
+    "strap": "HAIR SALON",
+    "style": "shears",
+    "colors": [
+      "#355855",
+      "#e4edcb",
+      "#df9d96"
+    ],
+    "status": "",
+    "slug": "mullet-over",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -30.8,
+    "facing": 1,
+    "along": 30,
+    "y": 10.78,
+    "span": 10.7,
+    "height": 1.24,
+    "title": "CHEAP THRILLS",
+    "strap": "VHS & BETA VIDEO",
+    "style": "video",
+    "colors": [
+      "#2b2b3d",
+      "#dedbe0",
+      "#cf7381"
+    ],
+    "status": "",
+    "slug": "cheap-thrills",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": -30,
+    "y": 6.28,
+    "span": 10.1,
+    "height": 2.12,
+    "title": "SHART MART",
+    "strap": "PRICES SO LOW YOU’LL SOIL YOURSELF",
+    "style": "checker",
+    "colors": [
+      "#e4ca91",
+      "#8c3b35",
+      "#bd6145"
+    ],
+    "status": "",
+    "slug": "shart-mart",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": -18,
+    "y": 6.28,
+    "span": 10.1,
+    "height": 2.12,
+    "title": "HOCK-A-LOOGIE",
+    "strap": "PAWN  /  CASH FOR YOUR DIGNITY",
+    "style": "stamp",
+    "colors": [
+      "#743d36",
+      "#f4dca6",
+      "#bb8064"
+    ],
+    "status": "",
+    "slug": "hock-a-loogie",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": -6,
+    "y": 6.28,
+    "span": 9.5,
+    "height": 2.12,
+    "title": "MALL COPS",
+    "strap": "NOW HIRING  •  STANDARDS OPTIONAL",
+    "style": "badge",
+    "colors": [
+      "#293841",
+      "#e3d8aa",
+      "#ac8e5e"
+    ],
+    "status": "",
+    "slug": "mall-cops",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": 6,
+    "y": 6.3,
+    "span": 10,
+    "height": 1.85,
+    "title": "MOIST TWIST",
+    "strap": "SOFT PRETZELS  •  HOT MUSTARD",
+    "style": "pretzel",
+    "colors": [
+      "#704431",
+      "#f4ddae",
+      "#d48a54"
+    ],
+    "status": "",
+    "slug": "moist-twist",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": 18,
+    "y": 6.3,
+    "span": 9.7,
+    "height": 1.85,
+    "title": "GUTTER BALLZ",
+    "strap": "BOWLING & PRO SHOP",
+    "style": "bowling",
+    "colors": [
+      "#4b3658",
+      "#f8d4a4",
+      "#de8398"
+    ],
+    "status": "",
+    "slug": "gutter-ballz",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": 30,
+    "y": 6.3,
+    "span": 9.8,
+    "height": 1.85,
+    "title": "CHARM SCHOOL",
+    "strap": "JEWELRY & ACCESSORIES",
+    "style": "jewel",
+    "colors": [
+      "#475267",
+      "#e6cfdc",
+      "#bc98bb"
+    ],
+    "status": "LIQUIDATION",
+    "slug": "charm-school",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 30.8,
+    "facing": -1,
+    "along": 42,
+    "y": 6.3,
+    "span": 10,
+    "height": 1.85,
+    "title": "PIZZA BUTT",
+    "strap": "HOT SLICES  •  COLD DECISIONS",
+    "style": "pizza",
+    "colors": [
+      "#712e35",
+      "#ffe4aa",
+      "#e68c58"
+    ],
+    "status": "",
+    "slug": "pizza-butt",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": -35.8,
+    "facing": -1,
+    "along": -25,
+    "y": 4.4,
+    "span": 9.7,
+    "height": 1.65,
+    "title": "CAMERA CORNER",
+    "strap": "1 HOUR PHOTO",
+    "style": "photo",
+    "colors": [
+      "#4b4340",
+      "#efcf97",
+      "#c58558"
+    ],
+    "status": "FOR LEASE",
+    "slug": "camera-corner",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": -35.8,
+    "facing": -1,
+    "along": -12.5,
+    "y": 6.3,
+    "span": 10,
+    "height": 1.84,
+    "title": "HIFI HUT",
+    "strap": "STEREO  /  TAPE  /  TELEVISION",
+    "style": "audio",
+    "colors": [
+      "#2d3d4e",
+      "#d3dccc",
+      "#8da8aa"
+    ],
+    "status": "LIQUIDATION",
+    "slug": "hifi-hut",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": -35.8,
+    "facing": -1,
+    "along": 12.5,
+    "y": 6.3,
+    "span": 10,
+    "height": 1.84,
+    "title": "PAPER PARADE",
+    "strap": "CARDS & STATIONERY",
+    "style": "confetti",
+    "colors": [
+      "#c28578",
+      "#f9e6bd",
+      "#efae86"
+    ],
+    "status": "FOR LEASE",
+    "slug": "paper-parade",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": -35.8,
+    "facing": -1,
+    "along": 25,
+    "y": 6.3,
+    "span": 10,
+    "height": 1.84,
+    "title": "PALM READER",
+    "strap": "BOOKS & MAGAZINES",
+    "style": "book",
+    "colors": [
+      "#4a5848",
+      "#decdb2",
+      "#aa9c68"
+    ],
+    "status": "SPACE AVAILABLE",
+    "slug": "palm-reader",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 35.8,
+    "facing": 1,
+    "along": -25,
+    "y": 10.78,
+    "span": 10.7,
+    "height": 1.24,
+    "title": "THE PLEASURE CHEST",
+    "strap": "OF DRAWERS",
+    "style": "furniture",
+    "colors": [
+      "#564539",
+      "#e7cfa5",
+      "#bb9b71"
+    ],
+    "status": "",
+    "slug": "the-pleasure-chest",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 35.8,
+    "facing": 1,
+    "along": -13,
+    "y": 10.78,
+    "span": 10.7,
+    "height": 1.24,
+    "title": "FANNY PACK",
+    "strap": "EMPORIUM",
+    "style": "confetti",
+    "colors": [
+      "#524271",
+      "#f0caba",
+      "#90cab6"
+    ],
+    "status": "",
+    "slug": "fanny-pack",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 35.8,
+    "facing": 1,
+    "along": -1,
+    "y": 10.78,
+    "span": 10.7,
+    "height": 1.24,
+    "title": "WATERBED WAREHOUSE",
+    "strap": "GET WET",
+    "style": "wave",
+    "colors": [
+      "#254c6b",
+      "#d4e7d8",
+      "#8eb7bc"
+    ],
+    "status": "",
+    "slug": "waterbed-warehouse",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 35.8,
+    "facing": 1,
+    "along": 10,
+    "y": 10.78,
+    "span": 8.6,
+    "height": 1.24,
+    "title": "STIFF DRINKS",
+    "strap": "WINE & LIQUOR",
+    "style": "liquor",
+    "colors": [
+      "#643d4b",
+      "#f0d7b1",
+      "#b69869"
+    ],
+    "status": "",
+    "slug": "stiff-drinks",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 54,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "DIAL TONE",
+    "strap": "TELEPHONES & ACCESSORIES",
+    "style": "audio",
+    "colors": [
+      "#405563",
+      "#d3dcdc",
+      "#94b4a1"
+    ],
+    "status": "FOR LEASE",
+    "slug": "dial-tone",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 66,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "SHOE PHASE",
+    "strap": "CHILDREN’S FOOTWEAR",
+    "style": "speed",
+    "colors": [
+      "#815d46",
+      "#e3d4a7",
+      "#ce8777"
+    ],
+    "status": "SPACE AVAILABLE",
+    "slug": "shoe-phase",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 78,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "LOL",
+    "strap": "GAGS & NOVELTIES",
+    "style": "confetti",
+    "colors": [
+      "#784162",
+      "#fae2bd",
+      "#d990a8"
+    ],
+    "status": "CLOSED",
+    "slug": "lol",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 90,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "CRYSTAL PALACE",
+    "strap": "GIFTS & COLLECTIBLES",
+    "style": "jewel",
+    "colors": [
+      "#3c5270",
+      "#e0d6e5",
+      "#a393ae"
+    ],
+    "status": "CLOSED",
+    "slug": "crystal-palace",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 102,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "COLORWHEEL",
+    "strap": "WALLCOVERINGS",
+    "style": "sun",
+    "colors": [
+      "#77574e",
+      "#f2d7a2",
+      "#c57d7a"
+    ],
+    "status": "FOR LEASE",
+    "slug": "colorwheel",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -9.8,
+    "facing": 1,
+    "along": 112,
+    "y": 7.02,
+    "span": 6.6,
+    "height": 1.72,
+    "title": "STRIPE CLUB",
+    "strap": "MENSWEAR",
+    "style": "speed",
+    "colors": [
+      "#384f53",
+      "#e6d9b1",
+      "#c99176"
+    ],
+    "status": "SPACE AVAILABLE",
+    "slug": "stripe-club",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 54,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "NEEDLE DROP",
+    "strap": "SEWING & ALTERATIONS",
+    "style": "stamp",
+    "colors": [
+      "#705447",
+      "#f3dcad",
+      "#c59172"
+    ],
+    "status": "SPACE AVAILABLE",
+    "slug": "needle-drop",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 66,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "ANALOG ALLEY",
+    "strap": "CLOCKS & WATCHES",
+    "style": "clock",
+    "colors": [
+      "#535064",
+      "#ded8c8",
+      "#a795a0"
+    ],
+    "status": "CLOSED",
+    "slug": "analog-alley",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 78,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "SHUTTER BUG",
+    "strap": "FILM PROCESSING",
+    "style": "photo",
+    "colors": [
+      "#554943",
+      "#edd8a5",
+      "#c7835d"
+    ],
+    "status": "CLOSED",
+    "slug": "shutter-bug",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 90,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "KID STUFF",
+    "strap": "TOYS & MODEL KITS",
+    "style": "confetti",
+    "colors": [
+      "#946856",
+      "#f3d79e",
+      "#bb6471"
+    ],
+    "status": "FOR LEASE",
+    "slug": "kid-stuff",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 102,
+    "y": 7.02,
+    "span": 10.2,
+    "height": 1.72,
+    "title": "BATH OASIS",
+    "strap": "TOWELS & BED LINENS",
+    "style": "wave",
+    "colors": [
+      "#4b6262",
+      "#efe3cd",
+      "#aaae92"
+    ],
+    "status": "SPACE AVAILABLE",
+    "slug": "bath-oasis",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": 9.8,
+    "facing": -1,
+    "along": 112,
+    "y": 7.02,
+    "span": 6.6,
+    "height": 1.72,
+    "title": "SUNROOM",
+    "strap": "PLANTS & POTTERY",
+    "style": "sun",
+    "colors": [
+      "#4b5844",
+      "#e4d5a6",
+      "#bb9063"
+    ],
+    "status": "CLOSED",
+    "slug": "sunroom",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 115.75,
+    "facing": 1,
+    "along": 0,
+    "y": 10.36,
+    "span": 17,
+    "height": 2.7,
+    "title": "MORTIMER & GRUBB",
+    "strap": "EVERYTHING MUST GO.  INCLUDING US.",
+    "style": "anchor",
+    "colors": [
+      "#283d44",
+      "#ddd2af",
+      "#ae9667"
+    ],
+    "status": "",
+    "slug": "mortimer-grubb",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": 47.6,
+    "facing": 1,
+    "along": -22,
+    "y": 3.2,
+    "span": 7.9,
+    "height": 1.6,
+    "title": "BUNS & GUNS",
+    "strap": "HOT MEAT, COLD STEEL",
+    "style": "grill",
+    "colors": [
+      "#40372f",
+      "#f9dca4",
+      "#ba6848"
+    ],
+    "status": "",
+    "slug": "buns-guns",
+    "retail": true
+  },
+  {
+    "axis": 2,
+    "depth": -42.7,
+    "facing": 1,
+    "along": 42,
+    "y": 3.16,
+    "span": 7.7,
+    "height": 1.55,
+    "title": "TACO SMELL",
+    "strap": "TAQUERIA  •  MEXICAN FAST FOOD",
+    "style": "taco",
+    "colors": [
+      "#8c4b42",
+      "#f4d592",
+      "#6f9c7d"
+    ],
+    "status": "",
+    "slug": "taco-smell",
+    "retail": true
+  },
+  {
+    "axis": 0,
+    "depth": -35.8,
+    "facing": -1,
+    "along": 0,
+    "y": 6.52,
+    "span": 10,
+    "height": 1.1,
+    "title": "WEST ENTRANCE",
+    "strap": "PARKING  ◀",
+    "style": "way",
+    "colors": [
+      "#315858",
+      "#f0dbc3",
+      "#c78378"
+    ],
+    "status": "",
+    "slug": "west-entrance",
+    "retail": false
+  },
+  {
+    "axis": 0,
+    "depth": 47.6,
+    "facing": 1,
+    "along": 24,
+    "y": 3.46,
+    "span": 10,
+    "height": 1.35,
+    "title": "FOOD COURT",
+    "strap": "GALLERIA DEL REGRET",
+    "style": "way",
+    "colors": [
+      "#315858",
+      "#f0dbc3",
+      "#c78378"
+    ],
+    "status": "",
+    "slug": "food-court",
+    "retail": false
+  },
+  {
+    "axis": 0,
+    "depth": -63.75,
+    "facing": -1,
+    "along": 0,
+    "y": 6.5,
+    "span": 6.1,
+    "height": 1.15,
+    "title": "PARK",
+    "strap": "GALLERIA DEL REGRET",
+    "style": "way",
+    "colors": [
+      "#315858",
+      "#f0dbc3",
+      "#c78378"
+    ],
+    "status": "",
+    "slug": "park",
+    "retail": false
+  },
+  {
+    "axis": 2,
+    "depth": -14.7,
+    "facing": 1,
+    "along": -15,
+    "y": 9,
+    "span": 7.3,
+    "height": 1.16,
+    "title": "LEVEL 2",
+    "strap": "TAKE THE ESCALATOR",
+    "style": "way",
+    "colors": [
+      "#315858",
+      "#f0dbc3",
+      "#c78378"
+    ],
+    "status": "",
+    "slug": "level-2",
+    "retail": false
+  },
+  {
+    "axis": 2,
+    "depth": -18.6,
+    "facing": 1,
+    "along": -56,
+    "y": 10.6,
+    "span": 10,
+    "height": 1.2,
+    "title": "SKYBRIDGE",
+    "strap": "TO GALLERIA LEVEL 2",
+    "style": "way",
+    "colors": [
+      "#315858",
+      "#f0dbc3",
+      "#c78378"
+    ],
+    "status": "",
+    "slug": "skybridge",
+    "retail": false
+  }
+]
