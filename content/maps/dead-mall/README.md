@@ -2,7 +2,7 @@
 
 ## Storefront artwork and material pass
 
-The shipped model includes forty individual mid-1980s storefront designs. The replacement signs preserve the mall's named tenants and use faded former-tenant branding with leasing notices across vacant bays. Each source texture in [textures/storefronts](textures/storefronts) is a 1024 × 320 JPEG. The artwork uses dusty rose, jade, ochre and warm cream, with brush scripts, fashion serifs, and wide arcade lettering tailored to the individual tenants. The sign faces and wayfinding sample a single embedded atlas. For edits in Blender, import the shipped `map.glb`, then update the corresponding sign region or replace the material on an individual face before exporting.
+The shipped model has 40 original storefront identities informed by real 1980s retailers. The signs include cut-out channel letters, molded cabinets, stained wood, painted enamel, and neon tubes. The [individual transparent PNGs and design references](textures/storefronts/README.md) cover each tenant. The map uses separate face and emission atlases and three shared materials for the cabinet sides. Import `map.glb` into Blender to edit the baked sign meshes.
 
 The visual mesh also includes bronze window mullions, ceramic kickplates, closed-store shutters and terrazzo inlays. The floor, plaster and ceiling use roughness and normal maps. The exterior and interior remain part of the same map.
 
@@ -10,7 +10,7 @@ Built by `scripts/mall/` on `scripts/mapkit/`. Spec: `docs/superpowers/specs/202
 
 | File | What it is |
 |---|---|
-| `map.glb` | The current visual asset with embedded JPEG textures and the original collision markers. |
+| `map.glb` | The current visual asset with embedded PNG and JPEG textures and the original collision markers. |
 | `map.json` | For reference only: what the game's importer produced here. `pnpm map:import` writes the real one. |
 
 ## Install on `blender-maps`
@@ -45,5 +45,5 @@ Built by `scripts/mall/` on `scripts/mapkit/`. Spec: `docs/superpowers/specs/202
 
 - No food court tables or chairs until G1. Static storefront glass until G2.
 - The sunbeams cast shadows until G3.
-- Embedded JPEG material maps with uncompressed geometry.
+- Embedded material maps with uncompressed geometry.
 - Roof shadows may only show near the origin (G5).
