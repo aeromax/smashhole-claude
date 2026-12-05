@@ -202,24 +202,23 @@ class Geometry:
         return glb.primitive(self.pos,self.normals,self.uv,self.indices,material)
 
 
-FONTS = Path("/usr/share/fonts/truetype")
-NAMES = {
-    "serif": "liberation2/LiberationSerif-Bold.ttf",
-    "script": "liberation2/LiberationSerif-BoldItalic.ttf",
-    "sans": "dejavu/DejaVuSans-Bold.ttf",
-    "narrow": "liberation2/LiberationSansNarrow-Bold.ttf",
-    "slant": "liberation2/LiberationSans-BoldItalic.ttf",
-    "caption": "liberation2/LiberationSans-Italic.ttf",
-    "mono": "dejavu/DejaVuSansMono-Bold.ttf",
-}
+from urllib.request import urlopen
+
+FONT_DIR = WORK/"fonts"
+FONT_MANIFEST = json.loads((WORK/"fonts.json").read_text())
+FONT_DIR.mkdir(exist_ok=True)
+for key, font in FONT_MANIFEST.items():
+    with urlopen(font["url"],timeout=25) as response:
+        (FONT_DIR/(key+".ttf")).write_bytes(response.read())
 
 
 def words(draw, center, value, color, width, height, face="sans", shadow=None, stroke=0):
-    path = FONTS/NAMES[face]
-    if not path.exists():
-        path = FONTS/NAMES["sans"]
+    path = FONT_DIR/(face+".ttf")
+    axes = FONT_MANIFEST[face]["axes"]
     for size in range(153,11,-3):
         font = ImageFont.truetype(str(path),size)
+        if axes:
+            font.set_variation_by_axes(axes)
         x0,y0,x1,y1 = font.getbbox(value)
         if x1-x0 <= width and y1-y0 <= height:
             break
@@ -346,7 +345,7 @@ def storefront(bay, seed):
         for x in (45,979):
             for y in (45,275):
                 d.polygon(((x-8,y),(x,y-8),(x+8,y),(x,y+8)),fill=ac)
-        face = "script" if style in ("script","glamour","liquor") else "serif"
+        face = "script" if style=="script" else "fashion" if style in ("glamour","liquor") else "serif"
         words(d,(512,120),title.title() if style=="script" else title,fg,906,118,face,"#322a2c")
         d.line((185,191,839,191),fill=ac,width=3)
         words(d,(512,231),strap,fg,885,40,"caption")
@@ -356,22 +355,22 @@ def storefront(bay, seed):
             d.line((32,y,202,y),fill=bg,width=2)
         d.ellipse((61,86,197,220),fill=bg)
         mark(d,style,129,151,49,bg,fg,ac)
-        face = {"speed":"slant","clock":"mono","photo":"narrow"}.get(style,"sans")
+        face = {"speed":"slant","clock":"mono","photo":"narrow","arcade":"arcade","audio":"arcade","video":"rounded","wave":"rounded"}.get(style,"sans")
         words(d,(612,122),title,fg,678,117,face,ac if style in ("arcade","speed","record") else None)
-        words(d,(612,219),strap,fg,668,35,"caption")
+        words(d,(612,219),strap,fg,668,35,"label")
     elif style in ("pizza","checker","sun","taco","grill","bowling"):
         for x in range(34,988,32):
             d.rectangle((x,33,x+15,46),fill=ac)
             d.rectangle((x,274,x+15,287),fill=ac)
         d.rounded_rectangle((54,60,230,260),radius=38,outline=fg,width=4)
         mark(d,style,142,155,64,bg,fg,ac)
-        words(d,(614,119),title,fg,701,104,"sans",ac)
+        words(d,(614,119),title,fg,701,104,"rounded" if style in ("sun","pizza","bowling") else "sans",ac)
         d.rounded_rectangle((275,183,952,249),radius=4,fill=fg)
         words(d,(614,216),strap,bg,642,35,"narrow")
     else:
         mark(d,style,129,151,65,bg,fg,ac)
         d.line((212,69,212,246),fill=ac,width=2)
-        face = "serif" if style in ("bank","jewel","book","furniture","stamp") else "script" if style in ("shears","pretzel") else "narrow" if style=="badge" else "sans"
+        face = "serif" if style in ("bank","jewel","book","furniture","stamp") else "script" if style in ("shears","pretzel") else "narrow" if style in ("badge","way") else "rounded" if style=="confetti" else "sans"
         words(d,(588,125),title.title() if face=="script" else title,fg,717,112,face,
               ac if style=="confetti" else None)
         words(d,(588,216),strap,fg,715,38,"caption")
@@ -380,7 +379,7 @@ def storefront(bay, seed):
         paper = Image.new("RGBA",(220,57),"#dfc9a6")
         p = ImageDraw.Draw(paper)
         p.rectangle((4,4,215,52),outline="#845348",width=2)
-        words(p,(110,28),bay["status"],"#61362e",194,29,"narrow")
+        words(p,(110,28),bay["status"],"#61362e",194,29,"label")
         paper = paper.rotate(rng.uniform(-4.5,4.5),resample=Image.Resampling.BICUBIC,expand=True)
         im.paste(paper,(1024-paper.width-41,320-paper.height-15),paper)
     cloud = Image.new("L",(64,20))
@@ -548,7 +547,9 @@ def sign_point(bay):
 def install_fascias(g,root,bays):
     atlas,tiles = sign_art(root,bays)
     sign = g.material("Galleria aged sign faces",texture=g.texture("Galleria retail and wayfinding",atlas,clamp=True),rough=.62)
-    g.doc["materials"][sign]["emissiveFactor"] = [.02,.017,.012]
+    sign_mat = g.doc["materials"][sign]
+    sign_mat["emissiveTexture"] = sign_mat["pbrMetallicRoughness"]["baseColorTexture"].copy()
+    sign_mat["emissiveFactor"] = [.095,.086,.070]
     frame = g.material("Galleria anodized bronze",(.18,.12,.073),rough=.47,metal=.53)
     bezel = g.material("Galleria ivory fascia inlay",(.54,.43,.28),rough=.54,metal=.3)
     art, surrounds, edges = Geometry(),Geometry(),Geometry()

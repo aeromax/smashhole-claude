@@ -1,0 +1,53 @@
+{
+  "serif": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf",
+    "axes": [
+      700
+    ]
+  },
+  "fashion": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/bodonimoda/BodoniModa-Italic%5Bopsz%2Cwght%5D.ttf",
+    "axes": [
+      52,
+      650
+    ]
+  },
+  "script": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/apache/yellowtail/Yellowtail-Regular.ttf",
+    "axes": []
+  },
+  "sans": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/archivoblack/ArchivoBlack-Regular.ttf",
+    "axes": []
+  },
+  "narrow": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/bebasneue/BebasNeue-Regular.ttf",
+    "axes": []
+  },
+  "slant": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/fugazone/FugazOne-Regular.ttf",
+    "axes": []
+  },
+  "caption": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/barlow/Barlow-Italic.ttf",
+    "axes": []
+  },
+  "label": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/barlowcondensed/BarlowCondensed-SemiBold.ttf",
+    "axes": []
+  },
+  "mono": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/courierprime/CourierPrime-Bold.ttf",
+    "axes": []
+  },
+  "arcade": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/orbitron/Orbitron%5Bwght%5D.ttf",
+    "axes": [
+      780
+    ]
+  },
+  "rounded": {
+    "url": "https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/righteous/Righteous-Regular.ttf",
+    "axes": []
+  }
+}

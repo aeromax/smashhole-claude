@@ -1,18 +1,48 @@
-name: Review rendered map art
+name: Bake and review quarry and mall art
 on:
   push:
     branches: [codex/map-art-workbench]
 permissions:
   contents: read
 jobs:
+  bake:
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Pillow==11.3.0'
+      - run: python .map-art-workbench/build.py
+      - name: Publish generated map assets to the review branch
+        id: publish
+        env:
+          BASE_COMMIT: 33bb4cc36daec36ea57cb82d45287b0d32bd416f
+        run: |
+          git read-tree "$BASE_COMMIT"
+          git add content/maps/dead-mall content/maps/quarry-pit
+          tree=$(git write-tree)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" -p "$BASE_COMMIT" -m 'Improve Quarry Pit and Dead Mall environment art')
+          git push origin "$commit:refs/heads/codex/quarry-mall-art"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
   render:
+    needs: bake
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 33bb4cc36daec36ea57cb82d45287b0d32bd416f
+          ref: ${{ needs.bake.outputs.commit }}
           path: review
       - uses: pnpm/action-setup@v4
         with:
