@@ -1,10 +1,16 @@
 # Dead Mall ("Galleria Del Regret"): delivery
 
+## Storefront artwork and material pass
+
+The shipped model includes forty individual mid-1980s storefront designs. The replacement signs preserve the mall's named tenants and use faded former-tenant branding with leasing notices across vacant bays. Each source texture in [textures/storefronts](textures/storefronts) is a 1024 × 320 JPEG. The sign faces and wayfinding sample a single embedded atlas. For edits in Blender, import the shipped `map.glb`, then update the corresponding sign region or replace the material on an individual face before exporting.
+
+The visual mesh also includes bronze window mullions, ceramic kickplates, closed-store shutters and terrazzo inlays. The floor, plaster and ceiling use roughness and normal maps. The exterior and interior remain part of the same map.
+
 Built by `scripts/mall/` on `scripts/mapkit/`. Spec: `docs/superpowers/specs/2026-12-03-dead-mall-design.md`.
 
 | File | What it is |
 |---|---|
-| `map.glb` | The Blender export. Raw: 4,417,748 bytes, JPEG textures, no compression yet (G4). |
+| `map.glb` | The current visual asset with embedded JPEG textures and the original collision markers. |
 | `map.json` | For reference only: what the game's importer produced here. `pnpm map:import` writes the real one. |
 
 ## Install on `blender-maps`
