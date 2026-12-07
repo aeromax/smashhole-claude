@@ -187,11 +187,13 @@ export class Vehicle {
       // Speed-squared downforce keeps the car planted.
       this.body.applyImpulse(xyz(up.map((v) => -v * a.downforce * absSpeed * absSpeed * dt) as Vec3), true);
     } else if (grounded === 0) {
-      // Air control: pitch with throttle/brake, yaw with steering.
-      const pitch = (input.throttle - input.brake) * a.airControl * this.airScale;
-      const yaw = -input.steer * a.airControl * this.airScale * 0.8;
-      const t = rotate(q, [pitch, yaw, 0]);
-      this.body.applyTorqueImpulse(xyz(t.map((v) => v * m * dt) as Vec3), true);
+      // Air control: brake lifts the nose, steering yaws. Throttle does nothing here, so holding it
+      // through a jump doesn't dive the car. airControl is an angular acceleration (rad/s²), so
+      // short and long cars turn at the same rate; torque = inertia × that.
+      const [hx, hy, hz] = this.half;
+      const k = a.airControl * this.airScale * (m / 3);
+      const t = rotate(q, [-input.brake * k * (hy * hy + hz * hz), -input.steer * k * 0.8 * (hx * hx + hz * hz), 0]);
+      this.body.applyTorqueImpulse(xyz(t.map((v) => v * dt) as Vec3), true);
     }
   }
 
