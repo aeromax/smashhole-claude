@@ -1,10 +1,7 @@
 {
   "master": 0.6,
   "engine": {
-    "cylinders": 4,
     "idleLoad": 0.25,
-    "cutoffBase": 280,
-    "cutoffLoad": 2600,
     "smoothing": 0.06
   },
   "buses": {

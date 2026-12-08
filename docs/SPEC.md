@@ -67,7 +67,7 @@ TypeScript end to end in a pnpm monorepo. Use the current stable version of ever
 | Physics | Rapier (`@dimforge/rapier3d-compat`, WASM) | Ray-cast vehicle controller for cars; rigid bodies for parts, props, ragdolls |
 | Rooms / game state | Colyseus (server + JS client) | Room lifecycle, schema state sync, messages |
 | Voice | LiveKit server (self-hosted, Docker) + `livekit-client` + server SDK for tokens | Includes TURN; audio only |
-| Audio | Web Audio API directly | Engine synthesis, 3D panning, voice FX |
+| Audio | Web Audio API directly | Recorded engines, 3D panning, voice FX |
 | UI | React for menus, lobby, HUD overlays **\[builder's call\]** | 3D canvas stays outside React's render loop |
 | Asset pipeline | glTF-Transform + meshoptimizer, KTX2 textures | Used by the Car Prep tool and build scripts |
 | Validation | zod | Every JSON config and content pack validated at load |

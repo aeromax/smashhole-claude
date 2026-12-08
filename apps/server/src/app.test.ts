@@ -329,6 +329,14 @@ describe('garage and Car Prep publishing', () => {
       const bad = await post(await io.writeBinary(doc), 'pit-boss');
       expect(bad.status).toBe(400);
       expect(((await bad.json()) as { error: string }).error).toContain('nope');
+      // Delete: a published car goes, a built-in one is refused.
+      const del = (id: string) => fetch(`${url}/api/admin/cars/${id}`, { method: 'DELETE', headers: { Authorization: 'Bearer pit-boss' } });
+      expect((await del('roundtrip')).status).toBe(204);
+      expect(existsSync(`${process.env.CARS_DIR}/roundtrip`)).toBe(false);
+      expect(((await (await fetch(`${url}/api/cars`)).json()) as { def: { id: string } }[]).map((c) => c.def.id)).not.toContain('roundtrip');
+      const builtIn = await del('shitbox');
+      expect(builtIn.status).toBe(400);
+      expect(((await builtIn.json()) as { error: string }).error).toContain('built into');
       // Past 20 wrong passwords in the window, admin stops checking passwords at all.
       const guesses = await Promise.all(Array.from({ length: 20 }, () => post(undefined, 'guess')));
       expect(guesses.filter((r) => r.status === 401).length).toBeGreaterThanOrEqual(17); // 3 already spent above

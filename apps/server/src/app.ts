@@ -7,7 +7,7 @@ import { CUES, ONLINE, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 import { OnlineRoom } from './rooms/OnlineRoom.ts';
 import { voiceEnv } from './voice.ts';
-import { carModelPath, enginePath, isAdmin, listCars, listEngines, publishCar, saveEngine } from './cars.ts';
+import { carModelPath, deleteCar, enginePath, isAdmin, listCars, listEngines, publishCar, saveEngine } from './cars.ts';
 
 const announcerDir = fileURLToPath(new URL('../../../content/packs/announcer', import.meta.url));
 const CLIP = /^[\w. -]+\.(ogg|mp3|wav)$/i;
@@ -72,6 +72,9 @@ export function createServer() {
       app.post('/api/admin/login', admin, (_req, res) => { res.sendStatus(204); });
       app.post('/api/admin/cars', admin, express.raw({ type: 'model/gltf-binary', limit: '100mb' }), async (req, res) => {
         try { res.json(await publishCar(new Uint8Array(req.body as Buffer))); } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : String(e) }); }
+      });
+      app.delete('/api/admin/cars/:id', admin, (req, res) => {
+        try { deleteCar(String(req.params.id)); res.sendStatus(204); } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : String(e) }); }
       });
       app.post('/api/admin/engines/:id/:bank', admin, express.raw({ type: 'application/octet-stream', limit: '20mb' }), (req, res) => {
         const bank = req.params.bank;
