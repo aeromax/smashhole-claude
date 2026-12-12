@@ -71,7 +71,7 @@ const audio = new GameAudio(endpoint);
 const effects = new Effects(arena.scene);
 const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
 const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall
-const modeView = new ModeView(arena.scene, audio);
+const modeView = new ModeView(arena.scene, audio, effects.glows);
 const announcer = new Announcer(audio, ui.caption);
 const mut = new MutatorView(R, world, arena.scene);
 const stats = new DriverStats();
@@ -89,6 +89,9 @@ ground.load(map, mapPhys.groundBody);
 const groundIn = groundInbox(() => ground.grid, () => ground.refresh());
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
+effects.setMap(map, world, R);
+const firstLight = arena.lightMap(map.id, mapView.group, mapView.ready);
+effects.warmUp(new THREE.Vector3(0, 1, 0)); // the waiting camera looks here, behind the loading screen
 let movers = new Movers(R, world, arena.scene, map);
 /** The server's latest whole prop state; applied when its map is the one loaded. */
 let propSnap: PropsSnapshot | undefined;
@@ -115,12 +118,14 @@ function loadMap(id: string) {
   movers.dispose();
   mut.clearPuddles();
   props.dispose();
-  mapView.group.removeFromParent();
+  mapView.dispose();
   mapPhys = buildMapPhysics(R, world, map);
   ground.load(map, mapPhys.groundBody);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
+  effects.setMap(map, world, R);
+  void arena.lightMap(map.id, mapView.group, mapView.ready);
   movers = new Movers(R, world, arena.scene, map);
   props = buildProps();
   status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
@@ -340,7 +345,8 @@ async function join() {
   const rejoinCode = sessionStorage.getItem('rejoin');
   sessionStorage.removeItem('rejoin');
   let auto = !!rejoinCode && rejoinCode === roomCodeFromUrl() && !!localStorage.getItem('nickname');
-  let info = await fetchServerInfo();
+  const [config] = await Promise.all([fetchServerInfo(), firstLight]);
+  let info = config;
   if (!info && auto) { showLoading('Waiting for the server…'); await waitForServer({ graceMs: 0 }); info = await fetchServerInfo(); }
   if (!info) {
     await chooseMode(true);
@@ -541,7 +547,7 @@ const voiceWorld: VoiceWorld = {
   positionOf: (id) => {
     const c = remotes.get(id)?.car;
     if (!c) return null;
-    return c.ragdoll?.airborne() ? new THREE.Vector3().copy(c.ragdoll.torso.translation()) : c.root.position;
+    return c.root.position;
   },
   radioOnly: (id) => { const p = state()?.players.get(id); return !!p && !p.alive; },
   burning: (id) => { const c = remotes.get(id)?.car; return !!c && !c.wrecked && (100 * c.engine.health) / c.engine.maxHealth < D.engine.fireBelow; },
@@ -937,8 +943,7 @@ renderer.setAnimationLoop((now) => {
   const target = out ? (living.length ? living[((spectateIndex % living.length) + living.length) % living.length]!.car! : killer ?? car) : car;
   if (target) {
     const focus = target.root;
-    arena.sun.target.position.copy(focus.position);
-    arena.sun.position.copy(focus.position).add(new THREE.Vector3(-60, 95, -70));
+    arena.follow(focus.position);
     cam.update(realDt, focus, target === car && !car.wrecked ? car.vehicle.speed : 0, input.lookBack, effects.shake, target.size);
   } else {
     orbit += realDt * 0.08; // waiting to join: slow orbit of the bowl

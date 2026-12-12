@@ -8,13 +8,11 @@
   "engine": { "powerLossBelow": 70, "smokeBelow": 50, "blackSmokeBelow": 25, "fireBelow": 20, "fuseSeconds": 3 },
   "wreckBodyAverage": 0.15,
   "wheelPullRad": 0.08,
-  "ejectImpulse": 26000,
   "slowmo": { "impulse": 22000, "seconds": 0.5, "timeScale": 0.3 },
   "scrape": { "minImpulse": 60, "minSpeed": 3 },
   "respawnSeconds": 3,
   "huskSeconds": 20,
   "debrisSeconds": 8,
-  "ragdollSeconds": 10,
   "maxDynamicBodies": 300,
   "explosion": { "radius": 9, "impulse": 14000, "upwardBias": 0.6, "shakeSeconds": 0.4, "shakeAmount": 0.6 }
 }

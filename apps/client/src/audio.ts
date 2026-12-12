@@ -28,6 +28,12 @@ export function layerWeights(rpms: number[], rpm: number): number[] {
   return w;
 }
 
+/** Whine pitch tracks rpm; it's silent off the throttle and gets louder with revs (a blower spins with the crank). */
+export function chargerWhine(rpm: number, throttle: number, c: NonNullable<CarDef['supercharger']>) {
+  const lift = Math.max(0, (throttle - 0.15) / 0.85);
+  return { freq: Math.min(9000, (c.order * rpm) / 60), gain: rpm > 0 ? c.level * lift * Math.min(1, rpm / 6000) : 0 };
+}
+
 /**
  * One Web Audio graph, four buses (SFX, Engine, Announcer, Voice). Engines are recorded; effects and horns are
  * synthesized. World sounds are HRTF-panned relative to the camera.
@@ -47,6 +53,8 @@ export class GameAudio {
   private sampled?: { engine: Voice[]; exhaust: Voice[]; out: GainNode };
   private engineId?: string;
   private enginePitch = 1;
+  /** Supercharger whine: a sine (the whistle) and two detuned saws (the whine) through a tracking low-pass, plus a little air. */
+  private whine!: { sine: OscillatorNode; saws: OscillatorNode[]; sineGain: GainNode; sawGain: GainNode; lp: BiquadFilterNode; air: BiquadFilterNode; airGain: GainNode; out: GainNode };
 
   /** The player's per-bus volume (settings), multiplied onto audio.json's mix. Applies before and after start(). */
   private readonly userVolume: Record<'sfx' | 'engine' | 'announcer' | 'voice', number> = { sfx: 1, engine: 1, announcer: 1, voice: 1 };
@@ -78,6 +86,27 @@ export class GameAudio {
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    // Supercharger whine: silent until update() has a car with one.
+    const [sine, ...saws] = (['sine', 'sawtooth', 'sawtooth'] as const).map((type, i) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.detune.value = i === 2 ? 15 : 0; // the second saw beats against the first: that's the roughness of a whine
+      o.start();
+      return o;
+    }) as [OscillatorNode, OscillatorNode, OscillatorNode];
+    const [sineGain, sawGain, airGain, out] = [ctx.createGain(), ctx.createGain(), ctx.createGain(), ctx.createGain()] as const;
+    const lp = ctx.createBiquadFilter(), air = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; air.type = 'bandpass'; air.Q.value = 1.5;
+    out.gain.value = 0;
+    sine.connect(sineGain).connect(out);
+    for (const s of saws) s.connect(sawGain);
+    sawGain.connect(lp).connect(out);
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = this.noise; hiss.loop = true; hiss.start();
+    hiss.connect(air).connect(airGain).connect(out);
+    out.connect(this.bus.engine);
+    this.whine = { sine, saws, sineGain, sawGain, lp, air, airGain, out };
 
     // Scrape: looping band-passed noise, gain driven by contact.
     const scrape = ctx.createBufferSource();
@@ -342,7 +371,20 @@ export class GameAudio {
     });
   }
 
-  update(rpm: number, throttle: number, scrape: number, car?: Pick<CarDef, 'id' | 'engineSound' | 'enginePitch'>) {
+  private updateWhine(rpm: number, throttle: number, c?: CarDef['supercharger']) {
+    const w = this.whine, t = this.ctx!.currentTime, k = cfg.engine.smoothing;
+    const { freq, gain } = c ? chargerWhine(rpm, throttle, c) : { freq: 0, gain: 0 };
+    w.out.gain.setTargetAtTime(gain * 0.12, t, k); // 0.12: level 1 sits about as loud as the engine layers
+    if (!c) return;
+    for (const o of [w.sine, ...w.saws]) o.frequency.setTargetAtTime(Math.max(20, freq), t, k);
+    w.sineGain.gain.setTargetAtTime(1 - c.whine, t, k);
+    w.sawGain.gain.setTargetAtTime(c.whine * 0.5, t, k);
+    w.lp.frequency.setTargetAtTime(Math.min(9000, 1200 + freq * (1 + 4 * c.whine)), t, k); // more whine = more harmonics let through
+    w.air.frequency.setTargetAtTime(Math.min(9000, 2 * freq + 300), t, k);
+    w.airGain.gain.setTargetAtTime(c.whine * 0.3, t, k);
+  }
+
+  update(rpm: number, throttle: number, scrape: number, car?: Pick<CarDef, 'id' | 'engineSound' | 'enginePitch' | 'supercharger'>) {
     const ctx = this.ctx;
     if (!ctx) return;
     const sound = car && (car.engineSound ?? car.id);
@@ -356,6 +398,7 @@ export class GameAudio {
       this.mix(s.engine, rpm, on * (0.6 + 0.4 * load), t, k);
       this.mix(s.exhaust, rpm, on * (0.3 + 0.7 * load), t, k);
     }
+    this.updateWhine(rpm, throttle, car?.supercharger);
     this.scrapeGain.gain.setTargetAtTime(Math.min(0.5, scrape), t, 0.05);
   }
 }

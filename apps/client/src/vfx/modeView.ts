@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { modesConfig, type Role } from '@smashhole/shared';
+import type { GlowPool } from './glow.ts';
 import type { Car } from '../car.ts';
 import type { GameAudio } from '../audio.ts';
 import type { MatchView } from '../ui.ts';
@@ -42,11 +43,9 @@ function bombMesh() {
   fuse.position.y = 0.55;
   const spark = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd040 }));
   spark.position.y = 0.75;
-  const light = new THREE.PointLight(0xff3010, 0, 8, 2);
-  light.position.y = 0.8;
-  g.add(ball, fuse, spark, light);
+  g.add(ball, fuse, spark);
   ball.castShadow = true;
-  return { group: g, spark, light };
+  return { group: g, spark };
 }
 
 function beam(color: number) {
@@ -59,6 +58,7 @@ function beam(color: number) {
 export class ModeView {
   private readonly scene: THREE.Scene;
   private readonly audio: GameAudio;
+  private readonly glows: GlowPool;
   private readonly flag = flagMesh();
   private readonly bomb = bombMesh();
   private readonly icons = new Map<string, { sprite: THREE.Sprite; role: Role }>();
@@ -73,9 +73,10 @@ export class ModeView {
   private readonly dropRing = new THREE.Mesh(new THREE.RingGeometry(modesConfig.taxi.dropRadius - 0.6, modesConfig.taxi.dropRadius, 48), new THREE.MeshBasicMaterial({ color: 0x32e66b, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
   private waiting?: THREE.Sprite;
 
-  constructor(scene: THREE.Scene, audio: GameAudio) {
+  constructor(scene: THREE.Scene, audio: GameAudio, glows: GlowPool) {
     this.scene = scene;
     this.audio = audio;
+    this.glows = glows;
     const trailGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 3), 3));
     this.trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
     this.trail.frustumCulled = false;
@@ -118,7 +119,8 @@ export class ModeView {
       const flick = 0.6 + Math.random() * 0.6;
       this.bomb.spark.scale.setScalar(flick);
       const late = st.fuse >= 0;
-      this.bomb.light.intensity = late ? (Math.sin(this.t * (8 + (5 - st.fuse) * 6)) > 0 ? 30 : 0) : 6 * flick;
+      const glow = late ? (Math.sin(this.t * (8 + (5 - st.fuse) * 6)) > 0 ? 30 : 0) : 6 * flick;
+      if (blink && glow) this.glows.add(this.bomb.group.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xff3010, glow, 8);
       if (late) {
         this.beepIn -= dt;
         if (this.beepIn <= 0) { this.audio.beep(holder.root.position); this.beepIn = Math.max(0.08, st.fuse / 6); }

@@ -5,7 +5,6 @@ import { z } from 'zod';
 export const GameNamesSchema = z.object({
   name: z.string().min(1),
   mainEvent: z.string().min(1),
-  ragdoll: z.string().min(1),
 });
 
 export const ServerConfigSchema = z.object({

@@ -117,6 +117,10 @@
         <label>Horn <select id="horn"><option>default</option><option>clown</option><option>trombone</option><option>cucaracha</option><option>fart</option></select></label>
         <label>Engine sound <select id="enginesound"></select></label>
         <label>Engine pitch <input id="enginepitch" type="number" min="0.5" max="2" step="0.05" value="1" /></label>
+        <div class="hint">Supercharger whine: heard only under throttle. Drag while driving in the test bay (0 = off).</div>
+        <label>Whine loudness <input id="chg-level" type="range" min="0" max="3" step="0.05" value="0" /><output id="chg-level-v"></output></label>
+        <label>Whine pitch <input id="chg-order" type="range" min="4" max="24" step="0.5" value="10" /><output id="chg-order-v"></output></label>
+        <label>Whistle ↔ whine <input id="chg-whine" type="range" min="0" max="1" step="0.05" value="0.8" /><output id="chg-whine-v"></output></label>
         <label>New sound name <input id="snd-name" placeholder="e.g. chevelle-454" /></label>
         <label>Engine .esgx <input id="snd-engine" type="file" accept=".esgx" /></label>
         <label>Exhaust .esgx <input id="snd-exhaust" type="file" accept=".esgx" /></label>

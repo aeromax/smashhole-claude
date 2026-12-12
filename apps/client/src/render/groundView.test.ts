@@ -30,8 +30,12 @@ describe('GroundView', () => {
 });
 
 describe('The Pit with terrain', () => {
-  // dirtTexture draws on a 2D canvas; node has none.
-  beforeAll(() => { vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) }); });
+  // Map textures draw on 2D canvases and load images; node has neither.
+  beforeAll(() => {
+    const ctx: object = new Proxy({}, { get: () => () => ctx, set: () => true });
+    const el = () => ({ getContext: () => ctx, addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal('document', { createElement: el, createElementNS: el });
+  });
   afterAll(() => { vi.unstubAllGlobals(); });
   const down = (group: THREE.Object3D, x: number, z: number) => {
     group.updateMatrixWorld(true);

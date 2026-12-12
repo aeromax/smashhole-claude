@@ -63,7 +63,7 @@ TypeScript end to end in a pnpm monorepo. Use the current stable version of ever
 | Language / build | TypeScript (strict), Vite, pnpm workspaces | One `shared` package for types, constants, config schemas |
 | Rendering | three.js (WebGL2 renderer) | WebGPU renderer optional later **\[builder's call\]** |
 | Post-processing | `postprocessing` (pmndrs) + N8AO | SMAA, bloom, AO, tone mapping, LUT color grade, DOF in replays |
-| Particles | three.quarks | Fire, smoke, sparks, explosions, tire smoke |
+| Particles | Three.js instanced particle batch | Fire, smoke, sparks, explosions, tire smoke |
 | Physics | Rapier (`@dimforge/rapier3d-compat`, WASM) | Ray-cast vehicle controller for cars; rigid bodies for parts, props, ragdolls |
 | Rooms / game state | Colyseus (server + JS client) | Room lifecycle, schema state sync, messages |
 | Voice | LiveKit server (self-hosted, Docker) + `livekit-client` + server SDK for tokens | Includes TURN; audio only |
@@ -352,7 +352,7 @@ The look is grounded, realistic materials and lighting with absurdly oversized e
 - Post chain: N8AO → bloom → tone mapping (ACES or AgX) → LUT color grade → SMAA. Motion blur and DOF only in replays.
 - Quality presets: Low / Medium / High / Ultra. Auto-pick on first launch from a 3 s benchmark.
 
-**Effects** (three.quarks systems, all pooled):
+**Effects** (pooled particles and batched geometry)
 
 | Effect | Trigger | Details |
 | --- | --- | --- |

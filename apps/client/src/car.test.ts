@@ -14,7 +14,7 @@ import type { GameAudio } from './audio.ts';
 
 // Headless acceptance checks for M3: real Rapier + real Car, with effects and audio stubbed out.
 const noop = () => undefined;
-const stubEffects = { emitter: () => ({ emitter: new THREE.Object3D(), rate: { value: 0 }, system: {} }), removeEmitter: noop, sparks: noop, glass: noop, explosion: noop } as unknown as Effects;
+const stubEffects = { emitter: () => ({ emitter: new THREE.Object3D(), rate: { value: 0 }, system: {} }), removeEmitter: noop, sparks: noop, glass: noop, explosion: noop, glows: { add: noop } } as unknown as Effects;
 const stubAudio = new Proxy({}, { get: () => noop }) as unknown as GameAudio;
 
 let R: Rapier;

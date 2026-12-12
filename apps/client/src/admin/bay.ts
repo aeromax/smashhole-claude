@@ -27,17 +27,23 @@ export class TestBay {
   readonly ctx: GameCtx;
   private readonly queue: InstanceType<Rapier['EventQueue']>;
   private readonly effects: Effects;
+  private readonly follow: (position: THREE.Vector3) => void;
   private acc = 0;
   private def?: CarDef;
   private asset?: CarAsset;
 
   constructor(renderer: THREE.WebGLRenderer, R: Rapier) {
-    const { scene } = createScene(renderer);
+    const lights = createScene(renderer);
+    const { scene } = lights;
     this.scene = scene;
     const world = createWorld(R, physicsConfig);
     buildMapPhysics(R, world, BAY);
-    scene.add(buildMapView(BAY).group);
+    const view = buildMapView(BAY);
+    scene.add(view.group);
+    void lights.lightMap(BAY.id, view.group, view.ready);
     this.effects = new Effects(scene);
+    this.effects.setMap(BAY, world, R);
+    this.follow = lights.follow;
     const audio = new GameAudio(endpoint);
     addEventListener('pointerdown', () => audio.start(), { once: true });
     this.ctx = { R, world, scene, effects: this.effects, audio, debris: new Debris(world, scene) };
@@ -84,6 +90,7 @@ export class TestBay {
     car.update(dt, this.acc / step, input.handbrake);
     this.ctx.debris.update(dt);
     this.effects.update(dt);
+    this.follow(car.root.position);
     this.cam.update(dt, car.root, car.wrecked ? 0 : car.vehicle.speed, input.lookBack, this.effects.shake, car.size);
     this.ctx.audio.listen(this.cam.camera);
     this.ctx.audio.update(car.wrecked ? 0 : car.vehicle.rpm, car.vehicle.throttleOut, 0, car.def);

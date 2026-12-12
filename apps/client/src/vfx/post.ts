@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
+import { BlendFunction, Effect, BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { graphicsConfig, type QualityName } from '@smashhole/shared';
 import { AutoQuality } from '../quality.ts';
@@ -40,7 +40,17 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       ao.setQualityMode(p.ao);
       composer.addPass(ao);
     }
-    composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
+    // A gentle lens falloff and cooler toe share the tone-mapping draw.
+    const finish = new Effect('TrackGrade', `
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec2 fromCenter = (uv-.5)*vec2(1.1,.95);
+        float falloff = smoothstep(.055,.59,dot(fromCenter,fromCenter));
+        vec3 rgb = inputColor.rgb;
+        float tone = dot(rgb,vec3(.2126,.7152,.0722));
+        rgb *= mix(vec3(.94,.99,1.08), vec3(1.02,1.,.978),smoothstep(.008,.49,tone));
+        outputColor = vec4(rgb*(1.-falloff*.19), inputColor.a);
+      }`, { blendFunction: BlendFunction.NORMAL });
+    composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), finish));
     composer.addPass(new EffectPass(camera, ...[
       ...(p.bloom ? [new BloomEffect({ intensity: 1.2, luminanceThreshold: 0.92, luminanceSmoothing: 0.06, mipmapBlur: true })] : []),
       new SMAAEffect(),

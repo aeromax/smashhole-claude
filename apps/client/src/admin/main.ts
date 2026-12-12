@@ -37,7 +37,9 @@ if (password) void signIn(password);
 // ---- Viewport ----------------------------------------------------------------------------------------------------
 const canvas = $<HTMLCanvasElement>('#canvas');
 const renderer = createRenderer(canvas);
-const { scene } = createScene(renderer);
+const studio = createScene(renderer);
+const { scene } = studio;
+void studio.lightMap('studio');
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 2000);
 camera.position.set(6, 3.5, 7);
 const orbit = new OrbitControls(camera, canvas);
@@ -489,7 +491,19 @@ $('#snd-upload').onclick = async () => {
     status(`Uploaded engine sound "${name}"${settings ? ' and picked it for this car' : ''}.`, 'ok');
   } catch (e) { status(String(e instanceof Error ? e.message : e), 'bad'); }
 };
+/** Supercharger sliders: audio only, so they edit the test car's def in place (no respawn) and you can drag them mid-drive. */
+const chargerSliders = [['#chg-level', 'chargerLevel'], ['#chg-order', 'chargerOrder'], ['#chg-whine', 'chargerWhine']] as const;
+function showCharger() { for (const [sel, key] of chargerSliders) { $(sel).value = String(settings[key]); $(`${sel}-v`).textContent = String(settings[key]); } }
+for (const [sel, key] of chargerSliders) {
+  $(sel).addEventListener('input', () => {
+    if (!settings) return;
+    settings[key] = Number($(sel).value);
+    showCharger();
+    if (bay?.car) bay.car.def.supercharger = prep.chargerOf(settings);
+  });
+}
 function syncInputs() {
+  showCharger();
   for (const [sel, key, , f] of fields) ($(sel) as HTMLInputElement).value = String(f ? Math.round(Number(settings[key]) * f) : settings[key]);
   settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(Math.round(v * IN * 10) / 10); });
   $('#steer-rear').checked = settings.steerRear;

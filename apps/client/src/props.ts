@@ -7,6 +7,8 @@ import {
   type MapDef, type PropBrokenMsg, type PropInfo, type PropOwnerMsg, type PropPose, type PropsSnapshot, type PropType,
 } from '@smashhole/shared';
 import type { GameCtx } from './car.ts';
+import { wallFacade } from './render/suburbia.ts';
+import { makePropArt } from './render/propArt.ts';
 
 // Client side of world destruction. Every client builds every prop; who simulates a moving prop is the server's call:
 // its owner runs it as a dynamic body and streams its state, everyone else follows it kinematically. Unowned props are
@@ -92,6 +94,7 @@ export class PropWorld {
   private sendIn = 0;
   private dirty = new Set<THREE.InstancedMesh>();
   private readonly lastMatrix = new Map<Rt, THREE.Matrix4>();
+  private readonly ownedArt: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material }> = [];
 
   constructor(ctx: GameCtx, map: MapDef, assets: PropAssets, net: PropNet) {
     this.ctx = ctx; this.net = net; this.assets = assets;
@@ -107,11 +110,15 @@ export class PropWorld {
       if (d.kind === 'breakable') {
         const m = assets.get(d.model);
         if (!m) { console.warn(`No model for prop ${d.model}`); continue; }
-        geo = m.geometry; mat = m.materials;
+        if (map.id === 'suburbia' && d.model === 'wall') {
+          const art = wallFacade(m.geometry);
+          geo = art.geometry; mat = art.material;
+          this.ownedArt.push(art);
+        } else { geo = m.geometry; mat = m.materials; }
       } else {
-        const [sx, sy, sz] = d.size;
-        geo = d.kind === 'pad' || d.shape === 'box' ? new THREE.BoxGeometry(sx, sy, sz) : new THREE.CylinderGeometry(sx / 2, sx / 2, sy, 18);
-        mat = new THREE.MeshStandardMaterial({ color: d.color, roughness: 0.6, metalness: d.kind === 'explosive' ? 0.3 : 0.1, emissive: d.kind === 'pad' ? 0x553300 : 0x000000 });
+        const art = makePropArt(list[0]!.info.type, d);
+        geo = art.geometry; mat = art.material;
+        this.ownedArt.push(art);
       }
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -337,6 +344,13 @@ export class PropWorld {
     const { world } = this.ctx;
     for (const rt of this.rts) if (rt.body && world.getRigidBody(rt.body.handle)) world.removeRigidBody(rt.body);
     this.group.removeFromParent();
+    this.group.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+    for (const art of this.ownedArt) {
+      art.geometry.dispose();
+      const mat = art.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose(); mat.dispose();
+    }
+    this.ownedArt.length = 0;
   }
 }
 
