@@ -83,19 +83,31 @@ export function buildMapView(map: MapDef) {
 
 function buildBowl(scene: THREE.Group, map: MapDef, surfaces: Surfaces) {
   const { radiusX, radiusZ } = map.arena!;
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), surfaces.material('sparse_grass', 270));
+  // With deformable terrain, the grass gets a rectangular hole and the ground tiles show through it instead of the dirt disc.
+  const t = map.terrain;
+  const grassShape = new THREE.Shape().moveTo(-600, -600).lineTo(600, -600).lineTo(600, 600).lineTo(-600, 600).closePath();
+  if (t) {
+    // Planes are rotated -pi/2 about X, so shape y maps to world -z.
+    const [x0, x1, y0, y1] = [t.center[0] - t.size[0] / 2, t.center[0] + t.size[0] / 2, -t.center[1] - t.size[1] / 2, -t.center[1] + t.size[1] / 2];
+    grassShape.holes.push(new THREE.Path().moveTo(x0, y0).lineTo(x0, y1).lineTo(x1, y1).lineTo(x1, y0).closePath());
+  }
+  // ShapeGeometry UVs are in metres, PlaneGeometry's are 0..1: same texel density either way.
+  const grass = new THREE.Mesh(t ? new THREE.ShapeGeometry(grassShape) : new THREE.PlaneGeometry(1200, 1200), surfaces.material('sparse_grass', t ? 270 / 1200 : 270));
   grass.rotation.x = -Math.PI / 2;
   grass.position.y = -0.02;
   grass.receiveShadow = true;
   scene.add(grass);
-  const rx = radiusX + .7, rz = radiusZ + .7;
-  const dirt = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 128).scale(rx, rz, 1),
-    surfaces.bowl(map, rx * 2, rz * 2),
-  );
-  dirt.rotation.x = -Math.PI / 2;
-  dirt.receiveShadow = true;
-  scene.add(dirt);
+  // With terrain the ground tiles replace the dirt disc (mud is one of their surfaces).
+  if (!t) {
+    const rx = radiusX + .7, rz = radiusZ + .7;
+    const dirt = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 128).scale(rx, rz, 1),
+      surfaces.bowl(map, rx * 2, rz * 2),
+    );
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.receiveShadow = true;
+    scene.add(dirt);
+  }
 
   // Walls and grandstands as instanced boxes.
   const boxes = arenaBoxes(map);

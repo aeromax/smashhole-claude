@@ -6,7 +6,7 @@
     "steerSpeed": 2.6,
     "highSpeedSteerFactor": 0.3,
     "antiRoll": 1.6,
-    "airControl": 2.2,
+    "airControl": 1.2,
     "downforce": 2.5,
     "handbrakeRearGrip": 0.35,
     "handbrakeForce": 40,

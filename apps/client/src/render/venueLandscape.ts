@@ -73,7 +73,8 @@ function groundSurface(arena: Arena) {
   const positions: number[] = [], colors: number[] = [], indices: number[] = [], uv: number[] = [];
   const steps = 208;
   const rings: number[] = [];
-  for (let offset = 20; offset <= 338; offset += THREE.MathUtils.lerp(2.1, 13, THREE.MathUtils.smoothstep(offset, 64, 240))) rings.push(offset);
+  // From 24 m out: any closer and the ring covers the corners of The Pit's deformable ground, showing through ruts.
+  for (let offset = 24; offset <= 338; offset += THREE.MathUtils.lerp(2.1, 13, THREE.MathUtils.smoothstep(offset, 64, 240))) rings.push(offset);
   const color = new THREE.Color();
   rings.forEach((offset, ring) => {
     for (let i = 0; i < steps; i++) {

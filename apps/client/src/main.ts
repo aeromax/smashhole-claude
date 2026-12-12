@@ -8,7 +8,7 @@ import { buildMapView, createScene, createRenderer, ringChunks } from './render/
 import { CarCamera } from './camera.ts';
 import { pollInput, type FrameInput } from './input.ts';
 import { GameAudio } from './audio.ts';
-import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
+import { buildMapPhysics, createWorld, initRapier, type RAPIER } from './sim/world.ts';
 import { hazardAt, yawQuat } from './sim/layout.ts';
 import { ModeView } from './vfx/modeView.ts';
 import { NO_INPUT, rotate, type DriveInput } from './sim/vehicle.ts';
@@ -38,6 +38,9 @@ import { ReplayView } from './comedy/replayView.ts';
 import { MutatorView } from './comedy/mutators.ts';
 import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
+import { GroundRuntime } from './groundRuntime.ts';
+import { chunkGround, groundInbox, packGround } from './net/groundSync.ts';
+import { approachSpeeds, bounceImpulse, pairNormal, remoteCredit, touchingPair, towardSelf, type Approach, type V3 } from './net/remoteHit.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -81,6 +84,9 @@ const MC = mutatorsConfig.mutators;
 // ---- Map: one physics body + one render group, swapped when the room changes map --------
 let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
+const ground = new GroundRuntime(R, world, arena.scene);
+ground.load(map, mapPhys.groundBody);
+const groundIn = groundInbox(() => ground.grid, () => ground.refresh());
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
 effects.setMap(map, world, R);
@@ -107,12 +113,14 @@ function buildProps() {
 }
 function loadMap(id: string) {
   map = maps[id] ?? maps[LOBBY_MAP]!;
+  ground.dispose(); // before mapPhys: its ground body holds the tile colliders
   mapPhys.dispose();
   movers.dispose();
   mut.clearPuddles();
   props.dispose();
   mapView.dispose();
   mapPhys = buildMapPhysics(R, world, map);
+  ground.load(map, mapPhys.groundBody);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
@@ -136,6 +144,7 @@ function onExplode(at: THREE.Vector3, ex: { radius: number; impulse: number }, b
   ev.attackerId = by && by !== me && remotes.has(by) ? by : null;
   car.applyImpact(ev);
   room?.send(MSG.impact, ev);
+  ground.impact(ev, car, performance.now() / 1000); // the server doesn't echo our own impacts back
 }
 ctx.debris.others = () => props.awakeCount() + husks.length + 1;
 /** Sumo: drop The Plate's outer rings down to `left`, as falling chunks. */
@@ -171,6 +180,9 @@ let room: Room | undefined;
 let me = 'local';
 let car: Car | undefined;
 let husks: Car[] = [];
+/** Every live car, refilled each frame for the ground pass. */
+const groundCars: (Car | undefined)[] = [];
+let lastPhase = '';
 interface Remote { id: string; buffer: SnapshotBuffer; car?: Car; pending: ImpactEvent[] }
 const remotes = new Map<string, Remote>();
 let offlineRespawn = -1;
@@ -199,6 +211,7 @@ const remoteBoost = new Map<string, boolean>();
 const state = () => (room?.state as ui.MatchView | undefined)?.players ? (room!.state as ui.MatchView) : undefined;
 const myPlayer = () => state()?.players.get(me);
 const spawnFor = (slot: number) => map.spawns[slot % map.spawns.length]!;
+const carOf = (id: string) => (id === me ? car : remotes.get(id)?.car ?? bots.get(id)?.car);
 const roleOf = (id: string) => (state()?.players.get(id)?.role ?? '') as Role;
 /** A mutator is live during a match, not in the lobby. */
 const mutOn = (id: MutatorId) => { const st = state(); return !!st && st.phase !== 'lobby' && st.mutators.split(',').includes(id); };
@@ -287,7 +300,9 @@ function onGameEvent(e: GameEvent) {
   else if (e.type === 'cue') { if (!e.who || e.who.includes(me)) announcer.cue(e.cue, e.text, endpoint); }
   else if (e.type === 'swap') ui.banner('EVERYBODY SWITCH!', 2000);
   else if (e.type === 'fare') { if (e.by === me) { ui.money(e.amount, 1); ui.banner('Fare delivered!', 1800); } }
-  else if (e.type === 'roundStart') ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  else if (e.type === 'roundStart') {
+    ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  }
   else if (e.type === 'roundEnd') {
     const who = e.winner ? `${nick(e.winner)} wins${st && st.rounds > 1 ? ` round ${e.round}` : ''}` : 'Nobody wins. Classic.';
     ui.banner(e.text ? `${e.text} · ${who}` : who, modesConfig.roundEndSeconds * 1000);
@@ -370,6 +385,7 @@ async function join() {
     }
   }
   me = room.sessionId;
+  groundIn.open();
   // Network meter for the F3 overlay: count every byte through the one connection (it survives reconnects).
   const conn = room.connection;
   const send = conn.send.bind(conn), onmessage = conn.events.onmessage;
@@ -395,7 +411,7 @@ async function join() {
       r.pending = r.pending.filter((e) => e.life > s.life);
     }
   });
-  room.onMessage(MSG.impact, (ev: ImpactEvent) => applyNetImpact(ev));
+  room.onMessage(MSG.impact, (ev: ImpactEvent) => { applyNetImpact(ev); ground.impact(ev, carOf(ev.carId), performance.now() / 1000); });
   room.onMessage(MSG.impactLog, (log: Record<string, ImpactEvent[]>) => {
     for (const [id, evs] of Object.entries(log)) {
       if (bots.has(id)) continue;
@@ -415,10 +431,20 @@ async function join() {
   room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
   room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
   room.onMessage(MSG.propBreak, (m: PropBrokenMsg) => props.onBroken(m));
+  // Late joiners: the server asks one of us for our ground ({ for }) and relays its deflated chunks to the joiner.
+  room.onMessage(MSG.ground, (m: Uint8Array | { for: string }) => {
+    if (!(m instanceof Uint8Array)) {
+      if (ground.grid) void packGround(ground.grid).then((packed) => { for (const c of chunkGround(packed)) room?.sendBytes(MSG.ground, c); });
+      return;
+    }
+    const st = state();
+    if (st?.mapId && st.mapId !== map.id) loadMap(st.mapId); // the room's map, before its ground goes on it
+    void groundIn.receive(m);
+  });
   // A dropped socket: the server holds our seat for serverConfig.reconnectSeconds and the SDK retries by itself. If it
   // gives up (the server restarted, so the room is gone), onLeave fires and serverLost() reloads into the same room code.
   room.onDrop(() => netBanner('Connection lost — reconnecting…'));
-  room.onReconnect(() => netBanner(''));
+  room.onReconnect(() => { netBanner(''); groundIn.open(); });
   const code = room.roomId;
   room.onLeave(() => { if (leaving) return; status.textContent = `${map.name} · disconnected`; void serverLost(code); });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
@@ -550,6 +576,8 @@ function step(input: FrameInput) {
   }
   car?.vehicle.step(input, dt);
   for (const b of bots.values()) b.car?.vehicle.step(b.input, dt);
+  if (car) ground.own(car, dt);
+  for (const b of bots.values()) if (b.car) ground.own(b.car, dt);
   for (const h of husks) if (!h.remote) h.vehicle.step(NO_INPUT, dt);
   const chassis = car && !car.wrecked ? Array.from({ length: car.vehicle.body.numColliders() }, (_, i) => car!.vehicle.body.collider(i)) : [];
   props.beforeStep(chassis);
@@ -564,24 +592,23 @@ function step(input: FrameInput) {
 
   let best: Hit | null = null;
   scrape *= 0.85;
-  queue.drainContactForceEvents((e) => {
-    const c1 = world.getCollider(e.collider1()), c2 = world.getCollider(e.collider2());
-    if (!c1 || !c2) return;
-    for (const bot of bots.values()) botContact(bot, c1, c2, e.totalForceMagnitude() * dt, e.maxForceDirection(), now);
+  const onContact = (c1: RAPIER.Collider, c2: RAPIER.Collider, force: number, fdir: { x: number; y: number; z: number }) => {
+    for (const bot of bots.values()) botContact(bot, c1, c2, force, fdir, now);
     if (!car || !(car.isChassis(c1) || car.isChassis(c2))) return;
     const other = car.isChassis(c1) ? c2 : c1;
     const remote = remoteByChassis(other);
-    let impulse = e.totalForceMagnitude() * dt;
+    let impulse = force;
     const prop = props.propOf(other);
     if (prop && before) {
       const heading = new THREE.Vector3(before.x, 0, before.z);
-      if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(e.maxForceDirection()))) brokeThrough = true;
+      if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(fdir))) brokeThrough = true;
     }
     pt.copy(contactPoint(c1, c2, car));
-    dir.copy(e.maxForceDirection());
+    dir.copy(fdir);
+    let credit: string | null = null; // a remote is the attacker only if it brought the hit itself
     if (remote?.car) {
-      car.lastAttacker = remote.id;
-      impulse = shove(car, remote, impulse, now, remote.id);
+      ({ impulse, credit } = shove(car, remote, impulse, now, remote.id, c1, c2));
+      if (credit) car.lastAttacker = credit;
       // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
       const st = state();
       if (room && st?.phase === 'playing' && CLAIM_MODES.has(st.mode) && impulse >= claimImpulse && now > (claimCooldown.get(remote.id) ?? 0)) {
@@ -590,12 +617,37 @@ function step(input: FrameInput) {
       }
     }
     if (impulse >= D.minImpulse) {
-      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote?.id ?? botByChassis(other)?.id ?? null };
+      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote ? credit : botByChassis(other)?.id ?? null };
     } else if (impulse >= D.scrape.minImpulse && Math.abs(car.vehicle.speed) > D.scrape.minSpeed) {
       scrape = Math.max(scrape, Math.min(1, impulse / D.minImpulse) + 0.15);
       if (sparkCooldown <= 0) { effects.sparks(pt, new THREE.Vector3(0, 1, 0).add(dir.clone().multiplyScalar(-0.5)), 8); sparkCooldown = 0.06; }
     }
+  };
+  queue.drainContactForceEvents((e) => {
+    const c1 = world.getCollider(e.collider1()), c2 = world.getCollider(e.collider2());
+    if (c1 && c2) onContact(c1, c2, e.totalForceMagnitude() * dt, e.maxForceDirection());
   });
+  // A remote that stopped against us in its own world comes to rest here inside Rapier's prediction distance, usually
+  // without overlapping, so no contact force (and no event) fires and the ram is lost. If it was just coming at us,
+  // count the touch as a contact: shove() gives it the impulse its closing speed deserves (a repeat is on cooldown).
+  // Near pairs are tracked every step so the approach is still in the window when the touch shows; only a remote's own
+  // share counts (driving into a parked one is no hit from it).
+  localCars.length = 0;
+  localCars.push([car, '']);
+  for (const o of bots.values()) localCars.push([o.car, `${o.id}>`]);
+  for (const r of remotes.values()) {
+    const rc = r.car;
+    if (!rc || rc.wrecked || !rc.remotePose || rc.remotePose.stale) continue;
+    const rp = rc.vehicle.body.translation();
+    for (const [c, prefix] of localCars) {
+      if (!c || c.wrecked) continue;
+      const p = c.vehicle.body.translation();
+      if ((p.x - rp.x) ** 2 + (p.y - rp.y) ** 2 + (p.z - rp.z) ** 2 > NEAR * NEAR) continue;
+      const pair = touchingPair(world, c.vehicle.body, rc.vehicle.body);
+      const n = towardSelf(pair && pairNormal(world, pair[0], pair[1]), p, rp, nNear);
+      if (rammingSpeed(c, r, prefix + r.id, n, now).own > 1 && pair) onContact(pair[0], pair[1], 0, n);
+    }
+  }
   // Smashed through a wall or fence: keep most of the speed instead of stopping dead.
   if (brokeThrough && car && before) car.vehicle.body.setLinvel({ x: before.x * propsConfig.breakSpeedKeep, y: before.y, z: before.z * propsConfig.breakSpeedKeep }, true);
   const b = best as Hit | null;
@@ -609,6 +661,7 @@ function step(input: FrameInput) {
     if (k !== 1) { ev.impulse = D.minImpulse + (ev.impulse - D.minImpulse) * k; ev.magnitude *= k; }
     car.applyImpact(ev);
     room?.send(MSG.impact, ev);
+    ground.impact(ev, car, now / 1000);
     effects.sparks(b.point, b.dir.clone().negate(), Math.min(60, 10 + b.impulse / 600));
     if (mutOn('everything-explodes') && now > explodeCooldown) {
       explodeCooldown = now + MC['everything-explodes'].cooldownSeconds * 1000;
@@ -647,20 +700,43 @@ function contactPoint(c1: Parameters<typeof world.contactPair>[0], c2: Parameter
 
 /**
  * Collision boost: remote cars are kinematic here, so give `self` the shove their mass and closing speed deserve, and
- * return the impulse to count. `key` rate-limits it per pair of cars.
+ * return the impulse to count and who it is credited to (the remote, or null if it didn't bring the hit itself). `key`
+ * rate-limits it per pair of cars; c1/c2 are the colliders in contact.
  */
-function shove(self: Car, remote: Remote, impulse: number, now: number, key: string) {
-  const rv = remote.car!.remotePose?.vel ?? [0, 0, 0];
-  const away = new THREE.Vector3().copy(self.vehicle.body.translation()).sub(remote.car!.vehicle.body.translation()).setY(0).normalize();
-  const closing = rv[0] * away.x + rv[2] * away.z;
-  if (now <= (boostCooldown.get(key) ?? 0) || closing <= 1) return impulse;
-  const k = netConfig.remoteHitBoost * closing * remote.car!.def.mass * scalesFor(remote.id)[0];
-  self.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
+function shove(self: Car, remote: Remote, impulse: number, now: number, key: string, c1: RAPIER.Collider, c2: RAPIER.Collider) {
+  const n = towardSelf(pairNormal(world, c1, c2), self.vehicle.body.translation(), remote.car!.vehicle.body.translation(), nHit);
+  // Relative speed gates; the push and the impulse counted use what the remote itself brought. Driving into a parked
+  // one is no hit from it: only the real contact impulse counts, and the contact has already stopped us.
+  const { own } = rammingSpeed(self, remote, key, n, now);
+  const credit = remoteCredit(own, remote.id);
+  if (now <= (boostCooldown.get(key) ?? 0) || own <= 1) return { impulse, credit };
+  const k = netConfig.remoteHitBoost * own * remote.car!.def.mass * scalesFor(remote.id)[0], h = Math.hypot(n.x, n.z) || 1;
+  self.vehicle.body.applyImpulse({ x: (n.x / h) * k, y: k * 0.15, z: (n.z / h) * k }, true);
   boostCooldown.set(key, now + 300);
   // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
   // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
-  const mr = remote.car!.def.mass * scalesFor(remote.id)[0], ml = self.vehicle.body.mass();
-  return Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
+  return { impulse: Math.max(impulse, bounceImpulse(own, remote.car!.def.mass * scalesFor(remote.id)[0], self.vehicle.body.mass())), credit };
+}
+
+/** Remote-to-local-car pairs further apart than this (m, centre to centre) can't be touching. */
+const NEAR = 12;
+/**
+ * How long a closing speed holds. pose.vel leads the drawn pose by up to one snapshot interval, the contact manifold
+ * shows a step after the proxy arrives, and both are sampled once a step: measured, the touch came 68 ms after the last
+ * closing sample (e2e Insurance Fraud ram).
+ */
+const APPROACH_MS = 1000 / netConfig.snapshotHz + 3 * 1000 / physicsConfig.fixedHz;
+const NO_VEL = [0, 0, 0] as const;
+const nNear: V3 = { x: 0, y: 0, z: 0 }, nHit: V3 = { x: 0, y: 0, z: 0 };
+/** Our car and the bots' (with their shove-key prefixes), refilled each step for the near-contact pass. */
+const localCars: [Car | undefined, string][] = [];
+/** Per pair of cars (shove's key): the fastest-closing recent approach sample (see approachSpeeds). */
+const approach = new Map<string, Approach>();
+
+/** How fast a remote is coming at `self` along `n` (unit, remote to self), m/s: relative (gate) and its own share (counted). */
+function rammingSpeed(self: Car, remote: Remote, key: string, n: V3, now: number) {
+  const pose = remote.car!.remotePose;
+  return approachSpeeds(approach, key, pose?.vel ?? NO_VEL, !pose || pose.stale, self.vehicle.body.linvel(), n, now, APPROACH_MS);
 }
 
 /** A bot's side of one contact: keep the step's biggest hit, with whoever caused it (a remote, us, or another bot). */
@@ -669,9 +745,10 @@ function botContact(bot: Bot, c1: Parameters<typeof world.contactPair>[0], c2: P
   if (!c || c.wrecked || !(c.isChassis(c1) || c.isChassis(c2))) return;
   const other = c.isChassis(c1) ? c2 : c1;
   const remote = remoteByChassis(other);
-  const impulse = remote?.car ? shove(c, remote, force, now, `${bot.id}>${remote.id}`) : force;
+  const hit = remote?.car ? shove(c, remote, force, now, `${bot.id}>${remote.id}`, c1, c2) : null;
+  const impulse = hit ? hit.impulse : force;
   if (impulse < D.minImpulse || (bot.best && bot.best.impulse >= impulse)) return;
-  const attacker = remote?.id ?? (car?.isChassis(other) ? me : botByChassis(other)?.id) ?? null;
+  const attacker = hit ? hit.credit : (car?.isChassis(other) ? me : botByChassis(other)?.id) ?? null;
   bot.best = { impulse, point: contactPoint(c1, c2, c), dir: new THREE.Vector3().copy(fdir), attacker };
 }
 
@@ -737,6 +814,8 @@ renderer.setAnimationLoop((now) => {
 
   // The room's map first (cars spawn on it), then Sumo's rings, then server-driven respawns.
   if (st && st.mapId && st.mapId !== map.id) loadMap(st.mapId);
+  // New round: flat ground for the countdown, so the rebuild isn't in the GO frame and old ruts don't show meanwhile.
+  if (st && st.phase !== lastPhase) { if (st.phase === 'countdown') ground.reset(); lastPhase = st.phase; }
   if (map.plate) {
     const want = st?.mode === 'sumo' && st.phase === 'playing' ? st.ringsLeft : map.plate.rings;
     if (want > ringsStanding) loadMap(map.id); // new round: rings back
@@ -830,6 +909,16 @@ renderer.setAnimationLoop((now) => {
   while (acc >= dt && steps < physicsConfig.maxStepsPerFrame) { step(input); acc -= dt; steps++; }
   if (steps === physicsConfig.maxStepsPerFrame) acc = 0;
   if (steps) physicsMs = (performance.now() - t0) / steps;
+  // Ground: remote cars carve from their interpolated poses, every car can land hard, then due tiles rebuild.
+  for (const r of remotes.values()) if (r.car) ground.remote(r.car, realDt);
+  groundCars.length = 0;
+  groundCars.push(car);
+  for (const o of bots.values()) groundCars.push(o.car);
+  for (const o of remotes.values()) groundCars.push(o.car);
+  for (const c of groundCars) if (c) ground.landing(c);
+  ground.flush(now / 1000);
+  for (const c of groundCars) if (c) ground.fx(c);
+  for (const h of husks) ground.fx(h);
 
   if (car) carDuties(car, duty, room, mine?.slot ?? 0, input.brake, st, realDt);
   for (const b of bots.values()) if (b.car) carDuties(b.car, b.duty, b.room, st?.players.get(b.id)?.slot ?? 0, b.input.brake, st, realDt);
@@ -843,7 +932,7 @@ renderer.setAnimationLoop((now) => {
   for (const h of husks) h.update(frameDt, alpha, false);
   props.afterStep(realDt);
   mapPhys.bales.forEach((b, i) => { mapView.bales[i]!.position.copy(b.translation()); mapView.bales[i]!.quaternion.copy(b.rotation()); });
-  modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car ?? bots.get(id)?.car));
+  modeView.update(frameDt, st, carOf);
   ctx.debris.update(frameDt);
   effects.update(frameDt);
 

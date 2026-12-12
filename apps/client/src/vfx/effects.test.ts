@@ -69,6 +69,19 @@ describe('world effects', () => {
     world.free();
   });
 
+  it('sprays tinted dirt from a spinning wheel, and leaves tracks to the deformable ground', () => {
+    const world = createWorld(R, physicsConfig);
+    const effects = new Effects(new THREE.Scene());
+    effects.setMap(maps['the-pit']!, world, R);
+    expect(effects.allowTracks).toBe(false); // The Pit has terrain: its mesh paints the ruts
+    const dirt = effects.emitter('dirt');
+    dirt.tint('#4a3a28');
+    dirt.rate.value = 60;
+    for (let i = 0; i < 10; i++) effects.update(1 / 60);
+    expect(effects.particleCount()).toBeGreaterThan(0);
+    world.free();
+  });
+
   it('keeps the shrinking boundary visible only while it can damage a car', () => {
     const scene = new THREE.Scene();
     const effects = new Effects(scene);

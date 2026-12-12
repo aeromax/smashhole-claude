@@ -6,7 +6,7 @@ import { GlowPool } from './glow.ts';
 import { scorchTexture } from './particleArt.ts';
 import { MAX_PARTICLES, ParticleBatch, ParticleStyle, type Particle } from './particleBatch.ts';
 
-type Kind = 'smoke' | 'blackSmoke' | 'fire' | 'tire' | 'hazardFire';
+type Kind = 'smoke' | 'blackSmoke' | 'fire' | 'tire' | 'dirt' | 'hazardFire';
 type Range = readonly [number, number];
 const rand = (min: number, max: number) => min + (max - min) * Math.random();
 const range = ([min, max]: Range) => rand(min, max);
@@ -77,7 +77,11 @@ const sparks: Preset = {
 };
 const blastSparks: Preset = { ...sparks, life: [0.24, 1.08], speed: [8, 24], size: [0.029, 0.093], spread: 0.42 };
 
-const presets: Record<Kind, Preset> = { smoke, blackSmoke, fire, tire, hazardFire };
+/** Clods thrown off a spinning wheel; tinted per surface through Emitter.tint. */
+const dirt: Preset = {
+  ...tire, life: [0.4, 0.9], size: [0.15, 0.3], growth: -0.4, opacity: 1, spread: 0.1, speed: [2, 5], rise: -9.8, drag: 0.4, stretch: 1,
+};
+const presets: Record<Kind, Preset> = { smoke, blackSmoke, fire, tire, dirt, hazardFire };
 const groundPalette: Record<string, number> = {
   'the-pit': 0xab8b6c,
   'stunt-quarry': 0xb6a087,
@@ -100,13 +104,14 @@ interface Shard {
   life: number;
   demo: boolean;
 }
-export interface Emitter { emitter: THREE.Object3D; rate: { value: number } }
+export interface Emitter { emitter: THREE.Object3D; rate: { value: number }; /** Set the particle tint (hex string). */ tint: (hex: string) => void }
 interface Source {
   emitter: Emitter;
   kind: Kind;
   position: THREE.Vector3;
   fraction: number;
   ready: boolean;
+  color?: THREE.Color;
 }
 
 export class Effects {
@@ -132,6 +137,7 @@ export class Effects {
   private readonly at = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly carry = new THREE.Vector3();
+  private readonly thrown = new THREE.Vector3();
   private readonly sparkAxis = new THREE.Vector3();
   private readonly sparkAcross = new THREE.Vector3();
   private readonly sparkUp = new THREE.Vector3();
@@ -190,7 +196,7 @@ export class Effects {
     }
     this.shake = this.shakeTime = 0;
     this.tracks.clear();
-    this.allowTracks = !map.plate;
+    this.allowTracks = !map.plate && !map.terrain; // deformable terrain paints its own tracks
     this.roads = map.id === 'suburbia' ? map.blocks.filter(b => b.half[1] < .03 && Math.max(b.half[0], b.half[2]) > 130) : [];
     this._looseSurface = map.id in groundPalette;
     this.trackColor.setHex(groundPalette[map.id] ?? 0x9e8e7d);
@@ -343,10 +349,10 @@ export class Effects {
     this.shakeTime = damageConfig.explosion.shakeSeconds;
   }
 
-  /** Emitters inherit the source's motion on spawn and leave the resulting plume in world space. */
   emitter(kind: Kind): Emitter {
-    const emitter = { emitter: new THREE.Object3D(), rate: { value: 0 } };
-    this.sources.set(emitter, { emitter, kind, position: new THREE.Vector3(), fraction: 0, ready: false });
+    const emitter: Emitter = { emitter: new THREE.Object3D(), rate: { value: 0 }, tint: (hex) => { (source.color ??= new THREE.Color()).set(hex); } };
+    const source: Source = { emitter, kind, position: new THREE.Vector3(), fraction: 0, ready: false };
+    this.sources.set(emitter, source);
     return emitter;
   }
 
@@ -369,14 +375,17 @@ export class Effects {
       this.carry.subVectors(this.at, s.position).multiplyScalar((isTire ? 0.34 : 0.21) / Math.max(dt, 0.004));
       const loose = isTire && this.looseAt(this.at.x, this.at.z);
       const preset = loose ? trackDust : presets[s.kind];
-      const color = loose ? this.trackColor : preset.color;
+      const color = loose ? this.trackColor : s.color ?? preset.color;
+      const isDirt = s.kind === 'dirt';
+      if (isDirt) s.emitter.emitter.getWorldDirection(this.thrown);
       s.fraction += Math.min(110, rate) * dt;
       const count = Math.floor(s.fraction);
       s.fraction -= count;
-      const floor = isTire ? this.at.y - 0.06 : s.kind === 'hazardFire' ? this.at.y - 0.14 : NO_FLOOR;
+      const floor = isTire || isDirt ? this.at.y - 0.06 : s.kind === 'hazardFire' ? this.at.y - 0.14 : NO_FLOOR;
       if (this.particles.length < MAX_PARTICLES - 420) {
         for (let i = 0; i < count; i++) {
-          this.direction.set(rand(-0.8, 0.8), isTire ? rand(0.08, 0.62) : rand(0.54, 1), rand(-0.8, 0.8)).normalize();
+          if (isDirt) this.direction.set(rand(-0.5, 0.5), rand(-0.3, 0.5), rand(-0.5, 0.5)).add(this.thrown).normalize();
+          else this.direction.set(rand(-0.8, 0.8), isTire ? rand(0.08, 0.62) : rand(0.54, 1), rand(-0.8, 0.8)).normalize();
           this.dummy.position.lerpVectors(s.position, this.at, (i + 1) / count);
           this.spawn(preset, this.dummy.position, 1, this.direction, floor, this.carry, color);
         }

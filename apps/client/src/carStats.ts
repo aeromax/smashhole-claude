@@ -3,7 +3,7 @@ import type { CarDef } from '@smashhole/shared';
 export interface CarStats { hp: number; kg: number; toughness: number; handling: number; acceleration: number }
 
 /** Peak horsepower from the torque curve (Nm × rpm / 7121). */
-const horsepower = (d: CarDef) => Math.max(...d.torqueCurve.map(([rpm, nm]) => (rpm * nm) / 7121));
+export const horsepower = (d: CarDef) => Math.max(...d.torqueCurve.map(([rpm, nm]) => (rpm * nm) / 7121));
 
 /** Headline numbers plus 0..1 bars, each relative to the best car in this garage. */
 export function carStats(defs: CarDef[]): Map<string, CarStats> {

@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { CarDef, PhysicsConfig, Vec3 } from '@smashhole/shared';
+import { groundConfig, type CarDef, type PhysicsConfig, type Surface, type Vec3 } from '@smashhole/shared';
 import type { Rapier } from './world.ts';
 import { autoShift, rpmFromSpeed, torqueAt } from './drivetrain.ts';
 import { yawQuat } from './layout.ts';
@@ -29,6 +29,8 @@ export class Vehicle {
   shifting = 0;
   steer = 0;
   throttleOut = 0;
+  /** Driver's brake input as sent in snapshots (before reverse swaps it with throttle). */
+  brakeOut = 0;
   /** Engine power multiplier from damage (1 = healthy). */
   power = 1;
   /** Constant steering offset from bent wheels, radians. */
@@ -42,6 +44,11 @@ export class Vehicle {
   /** Moon Gravity doubles air control; oil takes grip away (0 = ice). */
   airScale = 1;
   gripScale = 1;
+  /** Per-wheel grip multiplier from the surface under each wheel (1 = full). Set by the caller. */
+  wheelGrip: number[] = [1, 1, 1, 1, 1, 1];
+  /** Mean depth of the wheels below their original surface, m, and that surface. Set by the caller; drives sunk drag. */
+  sunkDepth = 0;
+  sunkSurface: Surface = 'concrete';
   readonly lostWheels = new Set<number>();
   private stuckTime = 0;
   private cooldown = 0;
@@ -144,6 +151,7 @@ export class Vehicle {
     const target = Math.max(wheelRpm, def.idleRpm + drive * (def.shiftDownRpm - def.idleRpm) * (this.gear === 0 ? 1 : 0));
     this.rpm += (target - this.rpm) * Math.min(1, dt * 12);
     this.throttleOut = drive;
+    this.brakeOut = input.brake;
 
     const driven = def.wheels.filter((w) => w.drive).length;
     const limited = absSpeed > topSpeed * (this.reversing ? 0.25 : 1) || this.rpm >= def.redlineRpm - 1;
@@ -164,9 +172,18 @@ export class Vehicle {
       c.setWheelSteering(i, w.steer ? this.steer : 0);
       const rear = !w.steer;
       c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
-      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale);
+      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale * (this.wheelGrip[i] ?? 1));
     });
     c.updateVehicle(dt);
+
+    // Sunk drag: a force against travel, mass x drag x depth, fading out below 0.5 m/s so a stopped car does not jitter.
+    if (this.sunkDepth > 0) {
+      const vel = this.body.linvel(), sp = Math.hypot(vel.x, vel.z);
+      if (sp > 1e-3) {
+        const k = (this.mass * groundConfig.surfaces[this.sunkSurface].drag * this.sunkDepth * dt * Math.min(1, sp / 0.5)) / sp;
+        this.body.applyImpulse({ x: -vel.x * k, y: 0, z: -vel.z * k }, true);
+      }
+    }
 
     this.applyAssists(input, dt, absSpeed);
     this.updateResetTimers(dt, absSpeed);
@@ -187,11 +204,13 @@ export class Vehicle {
       // Speed-squared downforce keeps the car planted.
       this.body.applyImpulse(xyz(up.map((v) => -v * a.downforce * absSpeed * absSpeed * dt) as Vec3), true);
     } else if (grounded === 0) {
-      // Air control: pitch with throttle/brake, yaw with steering.
-      const pitch = (input.throttle - input.brake) * a.airControl * this.airScale;
-      const yaw = -input.steer * a.airControl * this.airScale * 0.8;
-      const t = rotate(q, [pitch, yaw, 0]);
-      this.body.applyTorqueImpulse(xyz(t.map((v) => v * m * dt) as Vec3), true);
+      // Air control: brake lifts the nose, steering yaws. Throttle does nothing here, so holding it
+      // through a jump doesn't dive the car. airControl is an angular acceleration (rad/s²), so
+      // short and long cars turn at the same rate; torque = inertia × that.
+      const [hx, hy, hz] = this.half;
+      const k = a.airControl * this.airScale * (m / 3);
+      const t = rotate(q, [-input.brake * k * (hy * hy + hz * hz), -input.steer * k * 0.8 * (hx * hx + hz * hz), 0]);
+      this.body.applyTorqueImpulse(xyz(t.map((v) => v * dt) as Vec3), true);
     }
   }
 
