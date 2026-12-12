@@ -150,9 +150,13 @@ function opened(root: THREE.Object3D, label: string) {
 }
 
 // ---- Edit a garage car: its published model and car.json back into the editor; Publish saves over it. ----------
-const garageList = fetch(`${endpoint}/api/cars`).then((r) => r.json() as Promise<{ def: CarDef; v: number }[]>).then((l) => l.filter((c) => c.def.model));
-void garageList.then((l) => { $('#garage').innerHTML = `<option value="">Pick a car…</option>${l.map((c) => `<option value="${esc(c.def.id)}">${esc(c.def.name)} (${esc(c.def.id)})</option>`).join('')}`; })
-  .catch(() => status('Garage list unavailable.', 'bad'));
+let garageList: Promise<{ def: CarDef; v: number }[]>;
+function loadGarage() {
+  garageList = fetch(`${endpoint}/api/cars`).then((r) => r.json() as Promise<{ def: CarDef; v: number }[]>).then((l) => l.filter((c) => c.def.model));
+  void garageList.then((l) => { $('#garage').innerHTML = `<option value="">Pick a car…</option>${l.map((c) => `<option value="${esc(c.def.id)}">${esc(c.def.name)} (${esc(c.def.id)})</option>`).join('')}`; })
+    .catch(() => status('Garage list unavailable.', 'bad'));
+}
+loadGarage();
 async function editCar(id: string) {
   const car = (await garageList).find((c) => c.def.id === id);
   if (!car) return;
@@ -166,6 +170,14 @@ async function editCar(id: string) {
   opened(root, `Editing ${car.def.name}`);
 }
 $('#edit').onclick = () => { const id = $<HTMLSelectElement>('#garage').value; if (id) void editCar(id).catch((e) => status(String(e), 'bad')); };
+$('#delete-car').onclick = async () => {
+  const sel = $<HTMLSelectElement>('#garage'), id = sel.value;
+  if (!id || !confirm(`Delete ${sel.selectedOptions[0]!.text} from the garage? This can't be undone.`)) return;
+  const r = await fetch(`${endpoint}/api/admin/cars/${encodeURIComponent(id)}`, { method: 'DELETE', headers: auth() }).catch(() => undefined);
+  if (!r?.ok) { status(((await r?.json().catch(() => ({}))) as { error?: string } | undefined)?.error ?? 'Delete failed', 'bad'); return; }
+  loadGarage();
+  status(`Deleted ${id}.`, 'ok');
+};
 $('#file').addEventListener('change', () => { const f = $('#file').files?.[0]; if (f) void loadFile(f).catch((e) => status(String(e), 'bad')); });
 canvas.parentElement!.addEventListener('dragover', (e) => e.preventDefault());
 canvas.parentElement!.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void loadFile(f).catch((err) => status(String(err), 'bad')); });
@@ -449,8 +461,14 @@ const fields: [string, keyof prep.Settings, 'n' | 's', number?][] = [
 /** Fill the Engine sound dropdown from the server (built-in and uploaded banks), keeping the car's pick. */
 async function loadEngineSounds() {
   const ids = await fetch(`${endpoint}/api/engines`).then((r) => r.json() as Promise<string[]>).catch(() => [] as string[]);
-  $('#enginesound').innerHTML = `<option value="">synth (generated)</option>${ids.map((id) => `<option>${esc(id)}</option>`).join('')}`;
-  if (settings) $<HTMLSelectElement>('#enginesound').value = settings.engineSound;
+  $('#enginesound').innerHTML = `${ids.map((id) => `<option>${esc(id)}</option>`).join('')}`;
+  if (settings) pickEngineSound();
+}
+/** Show the car's engine sound; one with no recording plays the sedan's, so say so. */
+function pickEngineSound() {
+  const el = $<HTMLSelectElement>('#enginesound');
+  el.value = settings.engineSound;
+  if (el.selectedIndex < 0 && el.options.length) el.value = settings.engineSound = 'sedan';
 }
 void loadEngineSounds();
 $('#snd-upload').onclick = async () => {
@@ -475,6 +493,7 @@ function syncInputs() {
   for (const [sel, key, , f] of fields) ($(sel) as HTMLInputElement).value = String(f ? Math.round(Number(settings[key]) * f) : settings[key]);
   settings.centerOfMass.forEach((v, i) => { $(`#com-${'xyz'[i]}`).value = String(Math.round(v * IN * 10) / 10); });
   $('#steer-rear').checked = settings.steerRear;
+  pickEngineSound();
 }
 for (const [sel, key, kind, f] of fields) {
   $(sel).addEventListener('change', () => {

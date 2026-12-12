@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,18 @@ export function saveEngine(id: string, bank: 'engine' | 'exhaust', esgx: Uint8Ar
   });
   writeFileSync(manifest, `${JSON.stringify(man, null, 1)}\n`);
   return man;
+}
+
+/**
+ * Car Prep delete: remove a published car's model and car.json. An engine bank in the same folder stays, since other
+ * cars may use it as their engineSound. Built-in cars (outside CARS_DIR) can't be deleted from here.
+ */
+export function deleteCar(id: string) {
+  if (!ID.test(id)) throw new Error('Bad car id');
+  const dir = `${publishDir()}/${id}`;
+  if (!existsSync(`${dir}/car.json`)) throw new Error(listCars().some((c) => c.def.id === id) ? `${id} is built into the game and can't be deleted here` : `No car "${id}"`);
+  for (const f of ['car.json', 'car.glb']) rmSync(`${dir}/${f}`, { force: true });
+  if (!readdirSync(dir).length) rmdirSync(dir);
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest();

@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import { audioConfig as cfg, type CarDef } from '@smashhole/shared';
 
+/** Engine recording for cars that have none of their own. */
+const FALLBACK_ENGINE = 'sedan';
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 type P = THREE.Vector3;
 
@@ -27,8 +29,8 @@ export function layerWeights(rpms: number[], rpm: number): number[] {
 }
 
 /**
- * One Web Audio graph, four buses (SFX, Engine, Announcer, Voice). Everything is synthesized for now:
- * no samples ship yet. World sounds are HRTF-panned relative to the camera.
+ * One Web Audio graph, four buses (SFX, Engine, Announcer, Voice). Engines are recorded; effects and horns are
+ * synthesized. World sounds are HRTF-panned relative to the camera.
  */
 export class GameAudio {
   /** `base`: the server origin that serves /content (the net endpoint). */
@@ -38,13 +40,10 @@ export class GameAudio {
   private ctx?: AudioContext;
   private bus!: Record<'sfx' | 'engine' | 'announcer' | 'voice', GainNode>;
   private noise!: AudioBuffer;
-  private oscs: OscillatorNode[] = [];
-  private filter!: BiquadFilterNode;
-  private engineGain!: GainNode;
   private readonly clips = new Map<string, AudioBuffer>();
   private announcerSrc?: AudioBufferSourceNode;
   private scrapeGain!: GainNode;
-  /** The recorded engine in use; while undefined (no bank for this car, or still loading) the synth plays. */
+  /** The recorded engine in use; undefined while it loads (silent). */
   private sampled?: { engine: Voice[]; exhaust: Voice[]; out: GainNode };
   private engineId?: string;
   private enginePitch = 1;
@@ -79,25 +78,6 @@ export class GameAudio {
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-
-    // Engine: detuned sawtooths + sub square -> load low-pass -> soft clip.
-    this.engineGain = ctx.createGain();
-    this.filter = ctx.createBiquadFilter();
-    this.filter.type = 'lowpass';
-    this.filter.Q.value = 2;
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = new Float32Array(256).map((_, i) => Math.tanh(((i / 255) * 2 - 1) * 2.5));
-    this.filter.connect(shaper).connect(this.engineGain).connect(this.bus.engine);
-    for (const [type, detune, gain] of [['sawtooth', -7, 0.5], ['sawtooth', 7, 0.5], ['square', -1200, 0.35]] as const) {
-      const osc = ctx.createOscillator();
-      osc.type = type;
-      osc.detune.value = detune;
-      const g = ctx.createGain();
-      g.gain.value = gain;
-      osc.connect(g).connect(this.filter);
-      osc.start();
-      this.oscs.push(osc);
-    }
 
     // Scrape: looping band-passed noise, gain driven by contact.
     const scrape = ctx.createBufferSource();
@@ -315,7 +295,7 @@ export class GameAudio {
     return out;
   }
 
-  /** Swap to `carId`'s recorded engine (fading the old one out); the synth covers the gap and cars without a bank. */
+  /** Swap to `carId`'s recorded engine (fading the old one out). A car with no recording uses the sedan's. */
   private async loadEngine(carId: string) {
     const ctx = this.ctx!;
     this.engineId = carId;
@@ -325,9 +305,11 @@ export class GameAudio {
       old.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...old.engine, ...old.exhaust]) v.src.stop(ctx.currentTime + 0.5);
     }
-    const dir = `${this.base}/content/cars/${carId}/engine/`;
-    const res = await fetch(`${dir}engine.json`, { cache: 'no-cache' }).catch(() => undefined);
-    if (!res?.ok || this.engineId !== carId) return; // no bank: the synth plays
+    const get = (id: string) => fetch(`${this.base}/content/cars/${id}/engine/engine.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r : undefined)).catch(() => undefined);
+    let dir = `${this.base}/content/cars/${carId}/engine/`;
+    let res = await get(carId);
+    if (!res && carId !== FALLBACK_ENGINE) { res = await get(FALLBACK_ENGINE); dir = `${this.base}/content/cars/${FALLBACK_ENGINE}/engine/`; }
+    if (!res || this.engineId !== carId) return;
     const bank = (await res.json()) as Bank;
     const out = ctx.createGain();
     out.connect(this.bus.engine);
@@ -346,7 +328,7 @@ export class GameAudio {
       if (this.engineId !== carId) { out.disconnect(); return; } // swapped again while loading
       for (const v of [...engine, ...exhaust]) v.src.start();
       this.sampled = { engine, exhaust, out };
-    } catch (e) { console.warn(`engine sound for ${carId} failed, using synth`, e); }
+    } catch (e) { console.warn(`engine sound for ${carId} failed`, e); }
   }
 
   /** Drop the loaded engine so the next update() fetches it again (after Car Prep re-uploads it). */
@@ -374,10 +356,6 @@ export class GameAudio {
       this.mix(s.engine, rpm, on * (0.6 + 0.4 * load), t, k);
       this.mix(s.exhaust, rpm, on * (0.3 + 0.7 * load), t, k);
     }
-    const freq = (rpm / 60) * (cfg.engine.cylinders / 2);
-    for (const o of this.oscs) o.frequency.setTargetAtTime(freq, t, k);
-    this.filter.frequency.setTargetAtTime(cfg.engine.cutoffBase + cfg.engine.cutoffLoad * load * (rpm / 7000), t, k);
-    this.engineGain.gain.setTargetAtTime(rpm > 0 && !s ? 0.45 + 0.55 * load : 0, t, k);
     this.scrapeGain.gain.setTargetAtTime(Math.min(0.5, scrape), t, 0.05);
   }
 }
