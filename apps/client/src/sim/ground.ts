@@ -18,6 +18,8 @@ export interface WheelContact {
   x: number; z: number; heading: number; width: number; length: number;
   /** Newtons on this wheel. */
   load: number; slipLong: number; dt: number;
+  /** |forward speed| of the wheel over the ground, m/s. */
+  speed: number;
 }
 
 const inCircle = (x: number, z: number, p: readonly number[], r: number) => (x - p[0]!) ** 2 + (z - p[2]!) ** 2 <= r * r;
@@ -77,12 +79,14 @@ export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
   const hw = Math.max(c.width / 2, g.cell / 2), hl = Math.max(c.length / 2, g.cell / 2);
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   const slip = Math.abs(c.slipLong);
-  const rate = (c.load / 1e4) * (cfg.roll + cfg.spin * Math.min(slip, cfg.slipCap)) * c.dt;
+  const spun = Math.min(slip, cfg.slipCap) * c.dt, rolled = c.speed * c.dt;
+  // Rolling packs by distance (each pass sinks about the same at any speed); wheelspin digs by time.
+  const rate = (c.load / 1e4) * (cfg.roll * rolled + cfg.spin * spun);
   const ext = Math.max(hw, hl) + g.cell;
   const lo = (v: number, v0: number) => Math.max(0, Math.floor((v - ext - v0) / g.cell));
   const hi = (v: number, v0: number, n: number) => Math.min(n, Math.ceil((v + ext - v0) / g.cell));
-  // Rounded to a whole byte step, at least 1 so tiny dt still churns.
-  const disturb = Math.max(1, Math.round(cfg.disturbPerSecond * c.dt));
+  // Rounded to a whole byte step: crawling under ~0.15 m/s at 60 Hz leaves no wear.
+  const disturb = Math.round(cfg.disturbPerMetre * rolled + cfg.disturbPerSecond * spun);
   const sides: number[] = [], back: number[] = [];
   let removed = 0;
   for (let iz = lo(c.z, g.z0); iz <= hi(c.z, g.z0, g.nz); iz++) for (let ix = lo(c.x, g.x0); ix <= hi(c.x, g.x0, g.nx); ix++) {
@@ -92,11 +96,14 @@ export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
     if (au <= hl && av <= hw) {
       const s = def(g, i);
       if (s.maxDepth <= 0) continue;
-      const d = Math.max(0, Math.min(s.softness * rate, g.height[i]! + s.maxDepth));
+      const h = g.height[i]!;
+      // Settling alone stops at settleDepth; rolling and spin go on down to maxDepth.
+      const settle = Math.max(0, Math.min(s.softness * cfg.settlePerSecond * c.dt, h + cfg.settleDepth));
+      const d = Math.max(0, Math.min(s.softness * rate + settle, h + s.maxDepth));
       g.height[i]! -= d;
       removed += d;
-      g.disturbed[i] = Math.min(255, g.disturbed[i]! + disturb);
-      touch(g, ix, iz, dirty);
+      if (disturb > 0) g.disturbed[i] = Math.min(255, g.disturbed[i]! + disturb);
+      if (d > 0 || disturb > 0) touch(g, ix, iz, dirty); // a settled, parked wheel stops rebuilding its tile
     } else if (au <= hl && av <= hw + g.cell) sides.push(ix, iz);
     else if (av <= hw && au <= hl + g.cell && (c.slipLong > 0 ? u < 0 : u > 0)) back.push(ix, iz);
   }
@@ -190,5 +197,5 @@ export function landingCrater(prevVy: number, vy: number, wheelsOnGround: number
 }
 
 export function craterSize(size: number): { radius: number; depth: number } {
-  return { radius: size * cfg.craterRadiusPerImpulse, depth: Math.min(size * cfg.craterDepthPerImpulse, cfg.craterMaxDepth) };
+  return { radius: Math.min(size * cfg.craterRadiusPerImpulse, cfg.craterMaxRadius), depth: Math.min(size * cfg.craterDepthPerImpulse, cfg.craterMaxDepth) };
 }

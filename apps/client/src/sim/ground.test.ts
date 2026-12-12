@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImpactEvent } from '@smashhole/shared';
-import { groundConfig, maps, MapDefSchema } from '@smashhole/shared';
+import { cars, groundConfig, maps, MapDefSchema } from '@smashhole/shared';
+import { driveSlip } from './groundContacts.ts';
 import { CraterGate, craterSize, landingCrater, applyCrater, applyWheel, createGrid, decodeGround, encodeGround, gripAt, heightAt, surfaceAt, resetGrid, tileIndex, type Grid, type WheelContact } from './ground.ts';
 
 const base = maps['the-plate']!;
@@ -9,7 +10,7 @@ const map = (over: object = {}) => MapDefSchema.parse({
   blocks: [{ center: [4, 1, 4], half: [1, 1, 1], solid: true }], ramps: [], mud: [], ...over,
 });
 const fresh = (over?: object) => createGrid(map(over))!;
-const wheel = (o: Partial<WheelContact> = {}): WheelContact => ({ x: 0, z: 0, heading: 0, width: 0.3, length: 0.6, load: 5000, slipLong: 0, dt: 1 / 60, ...o });
+const wheel = (o: Partial<WheelContact> = {}): WheelContact => ({ x: 0, z: 0, heading: 0, width: 0.3, length: 0.6, load: 5000, slipLong: 0, dt: 1 / 60, speed: 5, ...o });
 const sum = (g: Grid) => g.height.reduce((a, b) => a + b, 0);
 const at = (g: Grid, x: number, z: number) => g.height[Math.round((z - g.z0) / g.cell) * (g.nx + 1) + Math.round((x - g.x0) / g.cell)]!;
 
@@ -130,6 +131,58 @@ describe('ground grid', () => {
   });
 });
 
+describe('rolling, settling and spinning (sedan wheel, 60 Hz)', () => {
+  const sedan = cars['placeholder-sedan'], dt = 1 / 60;
+  const real = (o: Partial<WheelContact>) => wheel({ load: (sedan.mass * 9.81) / sedan.wheels.length, length: sedan.wheels[0]!.radius, width: 0.25, ...o });
+  /** One pass along +Z through (x, z0 + 2) at a steady speed. */
+  const pass = (g: Grid, speed: number, x = 0, z0 = -2) => { for (let z = z0; z <= z0 + 4; z += speed * dt) applyWheel(g, real({ x, z, speed }), new Set()); };
+  const depthAfter = (passes: number, speed = 10) => { const g = fresh(); for (let k = 0; k < passes; k++) pass(g, speed); return -heightAt(g, 0, 0); };
+
+  it('one pass on dirt packs about a centimetre, whatever the speed', () => {
+    for (const speed of [3, 10, 20]) {
+      expect(depthAfter(1, speed)).toBeGreaterThan(0.005);
+      expect(depthAfter(1, speed)).toBeLessThan(0.02);
+    }
+  });
+
+  it('repeat passes deepen a dirt rut to max depth in about 15', () => {
+    expect(depthAfter(8)).toBeLessThan(0.13);
+    expect(depthAfter(15)).toBeGreaterThan(0.13);
+    expect(depthAfter(40)).toBeLessThanOrEqual(0.15 + 1e-6);
+  });
+
+  it('one pass in mud sinks about 3 cm', () => {
+    const g = fresh();
+    pass(g, 10, -4, -6);
+    expect(-heightAt(g, -4, -4)).toBeGreaterThan(0.02);
+    expect(-heightAt(g, -4, -4)).toBeLessThan(0.04);
+  });
+
+  it('a parked wheel on dirt settles under 2 cm in 10 s', () => {
+    const g = fresh();
+    for (let t = 0; t < 10; t += dt) applyWheel(g, real({ speed: 0 }), new Set());
+    expect(-heightAt(g, 0, 0)).toBeGreaterThan(0);
+    expect(-heightAt(g, 0, 0)).toBeLessThan(0.02);
+    expect(g.disturbed.every((d) => d === 0)).toBe(true);
+  });
+
+  it('full throttle from standstill digs dirt to max depth in 2-6 s', () => {
+    const slipLong = driveSlip(1, 0, 0, sedan, true);
+    expect(slipLong).toBeGreaterThan(0);
+    const g = fresh();
+    let t = 0;
+    while (-heightAt(g, 0, 0) < 0.15 - 1e-3 && t < 10) { applyWheel(g, real({ speed: 0, slipLong }), new Set()); t += dt; }
+    expect(t).toBeGreaterThan(2);
+    expect(t).toBeLessThan(6);
+  });
+
+  it('one pass at 10 m/s visibly wears the track', () => {
+    const g = fresh();
+    pass(g, 10);
+    expect(g.disturbed[Math.round(-g.z0 / g.cell) * (g.nx + 1) + Math.round(-g.x0 / g.cell)]).toBeGreaterThanOrEqual(60);
+  });
+});
+
 describe('crater gating', () => {
   const ev = (attackerId: string | null, carId: string) => ({ attackerId, carId, impulse: 1e5 }) as ImpactEvent;
   it('gates by attacker and unordered pair within the dedupe window', () => {
@@ -144,5 +197,6 @@ describe('crater gating', () => {
     expect(landingCrater(-3, 0, 4)).toBeNull();
     expect(landingCrater(-12, 0, 0)).toBeNull();
     expect(craterSize(1e7).depth).toBe(0.25);
+    expect(craterSize(1e7).radius).toBe(groundConfig.craterMaxRadius);
   });
 });

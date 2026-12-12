@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { cars, groundConfig, maps, MapDefSchema, physicsConfig, type ImpactEvent } from '@smashhole/shared';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { applyCrater, createGrid, heightAt } from './sim/ground.ts';
 import type { CarContact } from './sim/groundContacts.ts';
+import type { Car } from './car.ts';
 import { carve, GroundRuntime, type GroundFeel } from './groundRuntime.ts';
 
 let R: Rapier;
@@ -14,7 +15,7 @@ const map = MapDefSchema.parse({
   ...maps['the-pit']!, blocks: [], ramps: [], hayBales: [], trimeshes: [], hulls: [], mud: [],
   terrain: { center: [0, 0], size: [32, 32], surface: 'dirt', zones: [{ position: [8, 0, 8], radius: 3, surface: 'mud' }] },
 });
-const at = (wheel: number, x: number, z: number, slipLong = 0.5): CarContact => ({ wheel, x, z, heading: 0, width: 0.25, length: 0.35, load: 4000, slipLong, dt: 1 / 60 });
+const at = (wheel: number, x: number, z: number, slipLong = 0.5): CarContact => ({ wheel, x, z, heading: 0, width: 0.25, length: 0.35, load: 4000, slipLong, dt: 1 / 60, speed: 5 });
 const feel = (): GroundFeel => ({ wheelGrip: [9, 9, 9, 9, 9, 9], sunkDepth: 9, sunkSurface: 'concrete' });
 
 describe('carve', () => {
@@ -72,5 +73,48 @@ describe('GroundRuntime', () => {
     ground.dispose();
     expect(scene.children).toHaveLength(0);
     expect(ground.grid).toBeNull();
+  });
+
+  // Just the parts of a Car that impact() and landing() read: a remote car parked at (-8, 0, -8).
+  const fakeCar = (vy = 0) => ({
+    life: 2, scale: 1, remote: true, def: cars['placeholder-sedan'], root: { position: new THREE.Vector3(-8, 0, -8) },
+    remotePose: {
+      pos: [-8, 0.5, -8], rot: [0, 0, 0, 1], vel: [0, vy, 0], steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [], stale: false,
+      suspension: cars['placeholder-sedan'].wheels.map((w) => ({ ...cars['placeholder-sedan'].suspension, ...w.suspension }).restLength - 0.05),
+    },
+    localToWorld: (p: number[]) => new THREE.Vector3(-8 + p[0]!, p[1]!, -8 + p[2]!),
+  }) as unknown as Car;
+  const hit = (o: Partial<ImpactEvent> = {}): ImpactEvent => ({ carId: 'v', life: 2, partId: 'hood', localPoint: [0, 0, 2], localDir: [0, 0, -1], magnitude: 3, impulse: 1e7, seed: 1, attackerId: 'a', ...o });
+
+  it('craters at the victim\'s hit point, bounded in size, and drops bogus impacts', () => {
+    const { ground } = setup();
+    const g = ground.grid!;
+    ground.impact(hit({ life: 1 }), fakeCar(), 0); // another life
+    ground.impact(hit({ localPoint: [0, 0, 100], attackerId: 'b' }), fakeCar(), 0); // nowhere near the car
+    ground.impact(hit({ localPoint: [NaN, 0, 0], attackerId: 'c' }), fakeCar(), 0);
+    expect(g.height.every((h) => h === 0)).toBe(true);
+    ground.impact(hit(), fakeCar(), 0);
+    expect(heightAt(g, -8, -6)).toBeLessThan(-0.1);
+    const reach = groundConfig.craterMaxRadius * 1.4 + g.cell; // crater plus rim
+    for (let iz = 0; iz <= g.nz; iz++) for (let ix = 0; ix <= g.nx; ix++) {
+      if (Math.hypot(g.x0 + ix * g.cell + 8, g.z0 + iz * g.cell + 6) > reach) expect(g.height[iz * (g.nx + 1) + ix]).toBe(0);
+    }
+  });
+
+  it('ignores landings without a grid and non-finite remote speeds', () => {
+    const plain = setup({ ...maps['the-pit']!, terrain: undefined });
+    expect(() => { plain.ground.landing(fakeCar(-20)); plain.ground.landing(fakeCar(0)); }).not.toThrow();
+    const { ground } = setup();
+    const n = fakeCar(NaN);
+    ground.landing(n);
+    (n.remotePose!.vel as number[])[1] = 0;
+    ground.landing(n);
+    expect(ground.grid!.height.every((h) => h === 0)).toBe(true);
+    const c = fakeCar(-1e6); // clamped to -50 m/s, then lands with its wheels down
+    ground.remote(c, 1 / 60);
+    ground.landing(c);
+    (c.remotePose!.vel as number[])[1] = 0;
+    ground.landing(c);
+    expect(heightAt(ground.grid!, -8, -8)).toBeLessThan(0);
   });
 });

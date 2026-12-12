@@ -35,8 +35,15 @@ describe('ground config', () => {
     expect([s.concrete.grip, s.grass.grip, s.dirt.grip, s.mud.grip]).toEqual([1, 0.85, 0.85, 0.5]);
     expect(s.dirt.churnedGrip).toBe(0.75);
     expect(s.concrete.spray).toBeNull();
-    expect(groundConfig.disturbPerSecond).toBe(480);
+    expect(groundConfig.craterMaxRadius).toBeLessThanOrEqual(3);
     expect(MSG.ground).toBe('gr');
+  });
+  it('churned dirt and grass are at least 25% darker than fresh', () => {
+    const lum = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    for (const s of [groundConfig.surfaces.dirt, groundConfig.surfaces.grass]) expect(lum(s.churned)).toBeLessThanOrEqual(lum(s.color) * 0.75);
   });
   it('defaults map terrain', () => {
     const m = MapDefSchema.parse({ ...maps['the-pit']!, terrain: { center: [0, 0], size: [120, 84] } });

@@ -79,10 +79,14 @@ export type Surface = z.infer<typeof SurfaceSchema>;
 const surfaceDef = z.object({ softness: z.number().min(0), maxDepth: z.number().min(0), grip: positive, churnedGrip: positive, drag: z.number().min(0), color: z.string(), churned: z.string(), spray: z.string().nullable() });
 export const GroundConfigSchema = z.object({
   surfaces: z.object({ concrete: surfaceDef, grass: surfaceDef, dirt: surfaceDef, mud: surfaceDef }),
+  /** Rolling sink per metre travelled and wheelspin sink per second, both x softness x load/10 kN. */
   roll: positive, spin: positive, slipCap: positive, backShare: z.number().min(0).max(1), rimMaxFactor: z.number().min(0),
-  churnedAt: z.number().min(0).max(255), disturbPerSecond: positive,
+  /** A wheel presses into soft ground at settlePerSecond x softness, but settling alone never goes below settleDepth. */
+  settleDepth: z.number().min(0), settlePerSecond: z.number().min(0),
+  /** Track wear (0-255 bytes): per metre rolled, and per second of full wheelspin. */
+  churnedAt: z.number().min(0).max(255), disturbPerMetre: positive, disturbPerSecond: positive,
   tileCells: z.number().int().positive(), rebuildHz: positive, maxTileRebuildsPerFrame: z.number().int().positive(),
-  craterMaxDepth: positive, craterDepthPerImpulse: positive, craterRadiusPerImpulse: positive, craterDedupeSeconds: positive, landingMinDrop: positive,
+  craterMaxDepth: positive, craterMaxRadius: positive, craterMaxReach: positive, craterDepthPerImpulse: positive, craterRadiusPerImpulse: positive, craterDedupeSeconds: positive, landingMinDrop: positive,
   snapshotMaxBytes: z.number().int().positive(), snapshotWaitSeconds: positive, quantStep: positive,
 });
 export type GroundConfig = z.infer<typeof GroundConfigSchema>;

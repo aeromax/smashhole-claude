@@ -62,7 +62,7 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: CarContact
     const load = wheelLoad(def, i, len);
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
-    out.push({ wheel: i, x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
+    out.push({ wheel: i, x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt, speed: Math.abs(fwd) });
   });
 }
 
@@ -86,7 +86,7 @@ export class RemoteContacts {
       const m = rotate(q, [w.position[0], w.position[1] - susp - w.radius, w.position[2]]);
       const heading = yaw + (w.steer ? pose.steer : 0);
       const fwd = pose.vel[0] * Math.sin(heading) + pose.vel[2] * Math.cos(heading);
-      out.push({ wheel: i, x: pose.pos[0] + m[0], z: pose.pos[2] + m[2], heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(pose.throttle, pose.brake, fwd, def, w.drive), dt });
+      out.push({ wheel: i, x: pose.pos[0] + m[0], z: pose.pos[2] + m[2], heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(pose.throttle, pose.brake, fwd, def, w.drive), dt, speed: Math.abs(fwd) });
     });
   }
 }

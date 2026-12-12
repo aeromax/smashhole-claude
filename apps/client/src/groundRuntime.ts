@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { ImpactEvent, MapDef, Surface } from '@smashhole/shared';
+import { groundConfig, type ImpactEvent, type MapDef, type Surface } from '@smashhole/shared';
 import { applyCrater, applyWheel, CraterGate, craterSize, createGrid, gripAt, heightAt, landingCrater, resetGrid, surfaceAt, type Grid } from './sim/ground.ts';
 import { GroundPhysics } from './sim/groundPhysics.ts';
 import { ownContacts, RemoteContacts, type CarContact } from './sim/groundContacts.ts';
@@ -32,6 +32,8 @@ export function carve(grid: Grid | null, contacts: readonly CarContact[], dirty:
 }
 
 const NO_SLIP: readonly number[] = [];
+/** Remote vertical speeds past this are bad data, not landings. */
+const MAX_REMOTE_VY = 50;
 
 /** The live deformable ground for the loaded map: grid, colliders, mesh, and the per-car bookkeeping that feeds them. */
 export class GroundRuntime {
@@ -48,6 +50,7 @@ export class GroundRuntime {
   private readonly slips = new WeakMap<Car, number[]>();
   private readonly touching = new WeakMap<Car, number>();
   private readonly prevVy = new WeakMap<Car, number>();
+  private readonly remoteContacts = new WeakMap<Car, RemoteContacts>();
 
   constructor(R: Rapier, world: RAPIER.World, scene: THREE.Scene) { this.R = R; this.world = world; this.scene = scene; }
 
@@ -88,14 +91,18 @@ export class GroundRuntime {
   /** A remote car, from its interpolated pose, once per render frame. */
   remote(c: Car, dt: number) {
     if (!c.remotePose) return;
-    new RemoteContacts(c.def).sample(c.remotePose, dt, this.contacts);
+    let rc = this.remoteContacts.get(c);
+    if (!rc) this.remoteContacts.set(c, (rc = new RemoteContacts(c.def)));
+    rc.sample(c.remotePose, dt, this.contacts);
     this.apply(c);
   }
 
   /** Per render frame for every car: a hard landing stamps a crater under it. */
   landing(c: Car) {
-    const vy = c.remote ? c.remotePose?.vel[1] : c.vehicle.body.linvel().y;
-    if (vy === undefined) return;
+    if (!this.grid) return;
+    const raw = c.remote ? c.remotePose?.vel[1] : c.vehicle.body.linvel().y;
+    if (raw === undefined || !Number.isFinite(raw)) return;
+    const vy = c.remote ? Math.max(-MAX_REMOTE_VY, Math.min(MAX_REMOTE_VY, raw)) : raw;
     const prev = this.prevVy.get(c);
     this.prevVy.set(c, vy);
     if (prev === undefined) return;
@@ -104,9 +111,14 @@ export class GroundRuntime {
     if (drop !== null) this.crater(c.root.position.x, c.root.position.z, drop * c.def.mass);
   }
 
-  /** A live car-on-car impact (never the impactLog replay): crater at the victim's world-space hit point. */
+  /**
+   * A live car-on-car impact (never the impactLog replay): crater at the victim's world-space hit point.
+   * Events come from any client, so a hit point off the victim's body (or for another of its lives) is dropped.
+   */
   impact(ev: ImpactEvent, victim: Car | undefined, nowSeconds: number) {
-    if (!this.grid || !victim || !this.gate.allow(ev, nowSeconds)) return;
+    if (!this.grid || !victim || victim.life !== ev.life) return;
+    if (!(Math.hypot(...ev.localPoint) * victim.scale <= groundConfig.craterMaxReach)) return; // also rejects NaN
+    if (!this.gate.allow(ev, nowSeconds)) return;
     const p = victim.localToWorld(ev.localPoint);
     this.crater(p.x, p.z, ev.impulse);
   }
@@ -132,7 +144,8 @@ export class GroundRuntime {
   }
 
   private crater(x: number, z: number, size: number) {
+    if (!this.grid) return;
     const { radius, depth } = craterSize(size);
-    applyCrater(this.grid!, x, z, radius, depth, this.dirty);
+    applyCrater(this.grid, x, z, radius, depth, this.dirty);
   }
 }

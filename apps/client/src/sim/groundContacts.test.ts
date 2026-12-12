@@ -147,7 +147,7 @@ describe('own and remote contacts agree', () => {
     expect(left).toHaveLength(0);
   };
 
-  it('same throttle, brake and speed give the same slipLong and load', () => {
+  it('same throttle, brake and speed give the same slipLong, load and speed', () => {
     const { world, v } = settle();
     for (let k = 0; k < 4 / dt; k++) { v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step(); }
     const own: CarContact[] = [];
@@ -157,8 +157,11 @@ describe('own and remote contacts agree', () => {
     own.forEach((c, i) => {
       expect(Math.abs(c.slipLong - remote[i]!.slipLong)).toBeLessThan(0.05);
       expect(Math.abs(c.load - remote[i]!.load)).toBeLessThanOrEqual(remote[i]!.load * 0.01);
+      expect(c.wheel).toBe(remote[i]!.wheel);
+      expect(Math.abs(c.speed - remote[i]!.speed)).toBeLessThan(0.01);
     });
     expect(own.some((c) => c.load > 0)).toBe(true);
+    expect(own.every((c) => c.speed > 1)).toBe(true); // still rolling after the brake second
   });
 
   it('a settled car carries its weight', () => {
