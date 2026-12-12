@@ -5,6 +5,7 @@ import cameraJson from '../../../content/config/camera.json' with { type: 'json'
 import controlsJson from '../../../content/config/controls.json' with { type: 'json' };
 import damageJson from '../../../content/config/damage.json' with { type: 'json' };
 import groundJson from '../../../content/config/ground.json' with { type: 'json' };
+import { GROUND_CHUNK_BYTES, GROUND_CHUNK_HEADER } from './net.ts';
 import graphicsJson from '../../../content/config/graphics.json' with { type: 'json' };
 import modesJson from '../../../content/config/modes.json' with { type: 'json' };
 import netJson from '../../../content/config/net.json' with { type: 'json' };
@@ -45,6 +46,8 @@ export const cameraConfig = parseConfig('camera.json', CameraConfigSchema, camer
 export const controlsConfig = parseConfig('controls.json', ControlsConfigSchema, controlsJson);
 export const damageConfig = parseConfig('damage.json', DamageConfigSchema, damageJson);
 export const groundConfig = parseConfig('ground.json', GroundConfigSchema, groundJson);
+/** The most chunks one ground snapshot (≤ snapshotMaxBytes packed) can take. */
+export const GROUND_MAX_CHUNKS = Math.ceil(groundConfig.snapshotMaxBytes / (GROUND_CHUNK_BYTES - GROUND_CHUNK_HEADER));
 export const graphicsConfig = parseConfig('graphics.json', GraphicsConfigSchema, graphicsJson);
 export const modesConfig = parseConfig('modes.json', ModesConfigSchema, modesJson);
 export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);

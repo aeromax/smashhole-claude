@@ -153,6 +153,10 @@ export interface CarSnapshot {
 const FLOATS = 2 + 1 + 3 + 4 + 3 + 3 + 4 + 8;
 export const SNAPSHOT_BYTES = 4 + FLOATS * 4;
 
+/** A late joiner's ground goes in chunks under the transport's 4 KB message cap: u16 index, u16 count (LE), then payload. */
+export const GROUND_CHUNK_BYTES = 3500;
+export const GROUND_CHUNK_HEADER = 4;
+
 export function encodeSnapshot(s: CarSnapshot): Uint8Array {
   const buf = new ArrayBuffer(SNAPSHOT_BYTES);
   const dv = new DataView(buf);

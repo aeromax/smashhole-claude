@@ -1,7 +1,7 @@
 import { CloseCode, Room, type Client } from '@colyseus/core';
 import { randomBytes } from 'node:crypto';
 import {
-  DEFAULT_CAR, FxSchema, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, StatSchema, WreckedSchema,
+  DEFAULT_CAR, FxSchema, GROUND_CHUNK_BYTES, GROUND_CHUNK_HEADER, GROUND_MAX_CHUNKS, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, StatSchema, WreckedSchema,
   comedyConfig, damageConfig, groundConfig, mutatorsConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
   type GameEvent, type ImpactEvent, type ModeId, type Phase, type ResultsMsg, type WreckedMsg,
 } from '@smashhole/shared';
@@ -54,7 +54,7 @@ export function passwordOk(given: unknown) {
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
 const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.botToken]: 8, [MSG.hitClaim]: 20,
-  [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30, [MSG.stat]: 2, [MSG.fx]: 12, [MSG.ground]: 2 };
+  [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30, [MSG.stat]: 2, [MSG.fx]: 12, [MSG.ground]: GROUND_MAX_CHUNKS + 4 }; // ground: one snapshot's chunks in a burst
 
 export class MatchRoom extends Room<{ state: MatchState }> {
   maxClients = serverConfig.maxPlayers;
@@ -85,8 +85,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private rouletteIn = 0;
   /** What each player picked in the garage, while Car Roulette has swapped them. */
   private readonly picks = new Map<string, string>();
-  /** Late joiners each source still owes its ground to, oldest first. */
-  private readonly groundWaiting = new Map<string, string[]>();
+  /** Late joiners each source still owes its ground to, oldest first, with the payload bytes relayed so far. */
+  private readonly groundWaiting = new Map<string, { to: string; bytes: number }[]>();
   private readonly ctx: ModeContext = {
     state: this.state,
     emit: (e) => this.emit(e),
@@ -129,11 +129,18 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       this.broadcastBytes(MSG.snapshot, out, { except: [client, ...this.botClients()] });
     });
 
-    // A source's ground for the oldest joiner waiting on it. Relayed once, never stored.
+    // A source's ground, chunk by chunk, for the oldest joiner waiting on it. Relayed as it comes, never stored. A
+    // snapshot over snapshotMaxBytes or GROUND_MAX_CHUNKS loses its joiner, who keeps fresh ground.
     this.onMessageBytes(MSG.ground, (client, bytes: Uint8Array) => {
-      if (!this.allow(client, MSG.ground) || bytes.byteLength > groundConfig.snapshotMaxBytes) return;
-      const to = this.groundWaiting.get(client.sessionId)?.shift();
-      if (to) this.clients.find((c) => c.sessionId === to)?.sendBytes(MSG.ground, bytes);
+      const q = this.groundWaiting.get(client.sessionId), w = q?.[0];
+      if (!this.allow(client, MSG.ground) || !w) return;
+      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const ok = bytes.byteLength > GROUND_CHUNK_HEADER && bytes.byteLength <= GROUND_CHUNK_BYTES;
+      const index = ok ? v.getUint16(0, true) : 0, count = ok ? v.getUint16(2, true) : 0;
+      w.bytes += bytes.byteLength - GROUND_CHUNK_HEADER;
+      if (!ok || index >= count || count > GROUND_MAX_CHUNKS || w.bytes > groundConfig.snapshotMaxBytes) { q!.shift(); return; }
+      this.clients.find((c) => c.sessionId === w.to)?.sendBytes(MSG.ground, bytes);
+      if (index === count - 1) q!.shift();
     });
 
     this.onMessage(MSG.impact, (client, raw: unknown) => {
@@ -284,6 +291,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     const p = this.state.players.get(client.sessionId);
     if (!p) return;
     p.connected = false;
+    this.groundWaiting.delete(client.sessionId); // its replies in flight are lost; those joiners keep fresh ground
     console.log(`[room ${this.roomId}] ${p.nickname} dropped, holding the seat for ${serverConfig.reconnectSeconds}s`);
     try { await this.allowReconnection(client, serverConfig.reconnectSeconds); } catch { /* seat expired, or the room is shutting down: onLeave follows */ }
   }
@@ -307,7 +315,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.props.release(client.sessionId);
     this.budgets.delete(client.sessionId);
     this.groundWaiting.delete(client.sessionId);
-    for (const q of this.groundWaiting.values()) { const i = q.indexOf(client.sessionId); if (i >= 0) q.splice(i, 1); }
+    for (const [id, q] of this.groundWaiting) this.groundWaiting.set(id, q.filter((w) => w.to !== client.sessionId));
     this.mode.onPlayerLeave(client.sessionId);
     if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players].find(([, q]) => !q.bot)?.[0] ?? '';
     // Bots go with the page that drives them.
@@ -329,7 +337,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     if (!source) return;
     source.send(MSG.ground, { for: joiner });
     const q = this.groundWaiting.get(source.sessionId) ?? [];
-    q.push(joiner);
+    q.push({ to: joiner, bytes: 0 });
     this.groundWaiting.set(source.sessionId, q);
   }
 

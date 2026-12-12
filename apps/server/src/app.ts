@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { CUES, ONLINE, groundConfig, netConfig, serverConfig } from '@smashhole/shared';
+import { CUES, ONLINE, netConfig, serverConfig } from '@smashhole/shared';
 import { MatchRoom } from './rooms/MatchRoom.ts';
 import { OnlineRoom } from './rooms/OnlineRoom.ts';
 import { voiceEnv } from './voice.ts';
@@ -26,8 +26,7 @@ export function announcerClips(): Record<string, string[]> {
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 export function createServer() {
-  // The ws default (4 KB) would drop a carved ground snapshot; MatchRoom enforces snapshotMaxBytes itself. +1 KB for framing.
-  const transport = new WebSocketTransport({ maxPayload: groundConfig.snapshotMaxBytes + 1024 });
+  const transport = new WebSocketTransport();
   const latency = Number(process.env.SIMULATE_LATENCY_MS ?? netConfig.simulatedLatencyMs);
   if (latency > 0) { transport.simulateLatency(latency); console.log(`Simulating ${latency} ms latency`); }
   const server = new Server({

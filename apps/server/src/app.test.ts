@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
-import { MSG, MUTATOR_IDS, ONLINE, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
+import { GROUND_CHUNK_BYTES, GROUND_MAX_CHUNKS, MSG, MUTATOR_IDS, groundConfig, maps, ONLINE, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { NodeIO } from '@gltf-transform/core';
@@ -9,6 +9,8 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { fileURLToPath } from 'node:url';
 import { matchMaker } from '@colyseus/core';
 import { createServer } from './app.ts';
+import { createGrid } from '../../client/src/sim/ground.ts';
+import { chunkGround, groundInbox, packGround } from '../../client/src/net/groundSync.ts';
 
 const port = 34567;
 const server = createServer();
@@ -233,27 +235,61 @@ describe('mode arbitration over the wire', () => {
     await a.leave(); await b.leave();
   });
 
-  it('asks the host for the ground when someone joins a terrain map and relays its reply to the joiner only', async () => {
+  it('asks the host for the ground when someone joins a terrain map and relays its chunks to the joiner only', async () => {
+    const quiet = (r: Room) => { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.props, () => {}); };
     const a = await new Client(url).create(serverConfig.roomName, {});
-    const asks: unknown[] = [], aGot: Uint8Array[] = [], bGot: Uint8Array[] = [];
+    const asks: unknown[] = [], aGot: Uint8Array[] = [];
     a.onMessage(MSG.ground, (m: unknown) => { if (m instanceof Uint8Array) aGot.push(m); else asks.push(m); });
-    a.onMessage(MSG.impactLog, () => {}); a.onMessage(MSG.props, () => {});
+    quiet(a);
     await until(() => a.state.players?.size === 1);
     expect(asks).toEqual([]); // nobody to ask for the first player
-    const b = await new Client(url).joinById(a.roomId, {});
-    b.onMessage(MSG.ground, (m: Uint8Array) => bGot.push(m));
-    b.onMessage(MSG.impactLog, () => {}); b.onMessage(MSG.props, () => {});
-    await until(() => asks.length === 1);
-    expect(asks[0]).toEqual({ for: b.sessionId });
-    b.sendBytes(MSG.ground, new Uint8Array([9])); // nobody is waiting on b: dropped
-    a.sendBytes(MSG.ground, new Uint8Array(262145)); // over snapshotMaxBytes: dropped, b still waiting
-    a.sendBytes(MSG.ground, new Uint8Array([1, 2, 3]));
-    await until(() => bGot.length === 1);
-    a.sendBytes(MSG.ground, new Uint8Array([4])); // b already served: dropped
+    const joiner = async () => {
+      const r = await new Client(url).joinById(a.roomId, {}), got: Uint8Array[] = [];
+      r.onMessage(MSG.ground, (m: Uint8Array) => got.push(m));
+      quiet(r);
+      await until(() => asks.length === joiners.length + 1);
+      joiners.push(r);
+      return { r, got };
+    };
+    const joiners: Room[] = [];
+    const b = await joiner(), c = await joiner(), d = await joiner();
+    expect(asks).toEqual([b, c, d].map((j) => ({ for: j.r.sessionId })));
+
+    // b: a rutted grid that packs past the transport's 4 KB cap arrives whole and unpacks.
+    const src = createGrid(maps['the-pit']!)!;
+    let s = 1;
+    for (let i = 0; i < src.height.length; i += 16) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; src.height[i] = -(s % 60) * 0.005; src.disturbed[i] = s >>> 24; }
+    const packed = await packGround(src);
+    expect(packed.byteLength).toBeGreaterThan(4096);
+    const chunks = chunkGround(packed);
+    b.r.sendBytes(MSG.ground, chunks[0]!); // nobody is waiting on b: dropped
+    for (const ch of chunks) a.sendBytes(MSG.ground, ch);
+    await until(() => b.got.length === chunks.length);
+    const dst = createGrid(maps['the-pit']!)!, inbox = groundInbox(() => dst, () => {});
+    inbox.open();
+    let applied = false;
+    for (const ch of b.got) applied = await inbox.receive(ch);
+    expect(applied).toBe(true);
+    expect(dst.disturbed).toEqual(src.disturbed);
+
+    // c: a snapshot claiming more than GROUND_MAX_CHUNKS chunks reaches nobody.
+    const chunk = (index: number, count: number, payload: number) => {
+      const out = new Uint8Array(4 + payload), v = new DataView(out.buffer);
+      v.setUint16(0, index, true); v.setUint16(2, count, true);
+      return out;
+    };
+    a.sendBytes(MSG.ground, chunk(0, GROUND_MAX_CHUNKS + 1, 100));
+    // d: full chunks past snapshotMaxBytes: relayed until the total goes over, then d is dropped and never sees the last.
+    for (let i = 0; i < GROUND_MAX_CHUNKS; i++) a.sendBytes(MSG.ground, chunk(i, GROUND_MAX_CHUNKS, GROUND_CHUNK_BYTES - 4));
+    a.sendBytes(MSG.ground, chunk(0, 1, 10)); // nobody waiting on a any more: dropped
+    const under = Math.floor(groundConfig.snapshotMaxBytes / (GROUND_CHUNK_BYTES - 4));
+    await until(() => d.got.length === under);
     await wait(300);
-    expect(bGot.map((x) => [...x])).toEqual([[1, 2, 3]]);
+    expect(d.got.length).toBe(under);
+    expect(c.got).toEqual([]);
+    expect(b.got.length).toBe(chunks.length);
     expect(aGot).toEqual([]);
-    await a.leave(); await b.leave();
+    for (const r of [a, ...joiners]) await r.leave();
   });
 
   it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {

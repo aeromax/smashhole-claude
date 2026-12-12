@@ -39,7 +39,7 @@ import { MutatorView } from './comedy/mutators.ts';
 import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 import { GroundRuntime } from './groundRuntime.ts';
-import { groundInbox, packGround } from './net/groundSync.ts';
+import { chunkGround, groundInbox, packGround } from './net/groundSync.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -422,10 +422,10 @@ async function join() {
   room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
   room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
   room.onMessage(MSG.propBreak, (m: PropBrokenMsg) => props.onBroken(m));
-  // Late joiners: the server asks one of us for our ground ({ for }) and hands the deflated bytes to the joiner.
+  // Late joiners: the server asks one of us for our ground ({ for }) and relays its deflated chunks to the joiner.
   room.onMessage(MSG.ground, (m: Uint8Array | { for: string }) => {
     if (!(m instanceof Uint8Array)) {
-      if (ground.grid) void packGround(ground.grid).then((bytes) => room?.sendBytes(MSG.ground, bytes));
+      if (ground.grid) void packGround(ground.grid).then((packed) => { for (const c of chunkGround(packed)) room?.sendBytes(MSG.ground, c); });
       return;
     }
     const st = state();
