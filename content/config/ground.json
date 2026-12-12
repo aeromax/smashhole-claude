@@ -3,7 +3,7 @@
     "concrete": { "softness": 0,    "maxDepth": 0,    "grip": 1,    "churnedGrip": 1,    "drag": 0,   "color": "#6b6b6b", "churned": "#6b6b6b", "spray": null },
     "grass":    { "softness": 0.4,  "maxDepth": 0.08, "grip": 0.85, "churnedGrip": 0.85, "drag": 0.1, "color": "#4f7a3a", "churned": "#5a4a30", "spray": "#5a4a30" },
     "dirt":     { "softness": 0.6,  "maxDepth": 0.15, "grip": 0.85, "churnedGrip": 0.75, "drag": 0.2, "color": "#8a6a45", "churned": "#6e5336", "spray": "#8a6a45" },
-    "mud":      { "softness": 1,    "maxDepth": 0.35, "grip": 0.5,  "churnedGrip": 0.5,  "drag": 0.6, "color": "#4a3a28", "churned": "#352a1c", "spray": "#4a3a28" }
+    "mud":      { "softness": 1,    "maxDepth": 0.35, "grip": 0.5,  "churnedGrip": 0.5,  "drag": 2, "color": "#4a3a28", "churned": "#352a1c", "spray": "#4a3a28" }
   },
   "roll": 0.5,
   "spin": 0.5,

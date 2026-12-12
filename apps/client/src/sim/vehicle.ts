@@ -176,11 +176,13 @@ export class Vehicle {
     });
     c.updateVehicle(dt);
 
-    // Sunk drag: a car buried in soft ground is slowed in proportion to its mass and how deep it sits.
+    // Sunk drag: a force against travel, mass x drag x depth, fading out below 0.5 m/s so a stopped car does not jitter.
     if (this.sunkDepth > 0) {
-      const k = this.mass * groundConfig.surfaces[this.sunkSurface].drag * this.sunkDepth * dt;
-      const vel = this.body.linvel();
-      this.body.applyImpulse({ x: -vel.x * k, y: 0, z: -vel.z * k }, true);
+      const vel = this.body.linvel(), sp = Math.hypot(vel.x, vel.z);
+      if (sp > 1e-3) {
+        const k = (this.mass * groundConfig.surfaces[this.sunkSurface].drag * this.sunkDepth * dt * Math.min(1, sp / 0.5)) / sp;
+        this.body.applyImpulse({ x: -vel.x * k, y: 0, z: -vel.z * k }, true);
+      }
     }
 
     this.applyAssists(input, dt, absSpeed);
