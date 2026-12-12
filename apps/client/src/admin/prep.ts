@@ -476,6 +476,8 @@ export interface Settings {
   engine: 'front' | 'mid' | 'rear'; horn: string; paintMaterial: string; paintColor: string;
   /** Recorded engine id ('' = synth) and its pitch multiplier. */
   engineSound: string; enginePitch: number;
+  /** Supercharger whine (level 0 = none), its pitch order and whistle-to-whine blend; see CarDef.supercharger. */
+  chargerLevel: number; chargerOrder: number; chargerWhine: number;
   /** Per wheel id: radius override. */
   wheelRadius: Record<string, number>;
   /** Per wheel id: centre override in car space, clicked on the model in step 4. */
@@ -507,7 +509,7 @@ export function defaultSettings(m: Model): Settings {
   return {
     id: 'new-car', name: 'New Car', blurb: 'Previous owner: unknown.', rating: 'crude',
     mass: 1350, drivetrain: 'RWD', toughness: 1, topSpeedKph: 185, hp: 180, redlineRpm: 6800, gearCount: 5, shiftTime: 0.3, stiffness: 26, restLength: 0.35,
-    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default', engineSound: 'sedan', enginePitch: 1,
+    centerOfMass: [0, 0.45 - RIDE_HEIGHT, 0], hullCount: 4, steerRear: false, engine: 'front', horn: 'default', engineSound: 'sedan', enginePitch: 1, chargerLevel: 0, chargerOrder: 10, chargerWhine: 0.8,
     paintMaterial: paint?.name ?? '', paintColor: '#c8321e', wheelRadius: {}, wheelCenter: {},
   };
 }
@@ -516,6 +518,9 @@ export function defaultSettings(m: Model): Settings {
  * The finished car: car.json plus a three.js scene with one mesh per part (named by part id, car space) and one per
  * wheel (centred on the wheel), ready for GLTFExporter.
  */
+/** The car.json `supercharger` block for these settings; undefined when the level is 0. */
+export const chargerOf = (s: Settings): CarDef['supercharger'] => (s.chargerLevel > 0 ? { level: s.chargerLevel, order: s.chargerOrder, whine: s.chargerWhine } : undefined);
+
 export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Scene } {
   const wheels = detectWheels(m);
   for (const w of wheels) w.center = wheelCenter(w, s);
@@ -585,6 +590,7 @@ export function buildCar(m: Model, s: Settings): { def: CarDef; scene: THREE.Sce
     id: s.id, name: s.name, blurb: s.blurb, rating: s.rating, mass: s.mass, centerOfMass: s.centerOfMass, drivetrain: s.drivetrain,
     ...powertrain(s, defWheels[0]!.radius), brakeForce: 0.04 * s.mass, maxSteerDeg: 34, topSpeedKph: s.topSpeedKph, toughness: s.toughness, horn: s.horn, paintColor: s.paintColor,
     ...(s.engineSound ? { engineSound: s.engineSound } : {}), ...(s.enginePitch !== 1 ? { enginePitch: s.enginePitch } : {}),
+    ...(chargerOf(s) ? { supercharger: chargerOf(s) } : {}),
     paintMaterial: s.paintMaterial, model: 'car.glb',
     parts,
     colliders: hulls(m, s.hullCount, skip).map((points) => ({ type: 'hull', points })),
@@ -627,6 +633,7 @@ export function importCar(root: THREE.Object3D, def: CarDef): { model: Model; se
     topSpeedKph: def.topSpeedKph, hp: peakHp(def.torqueCurve), redlineRpm: def.redlineRpm, gearCount: def.gears.length, shiftTime: def.shiftTime ?? 0,
     stiffness: def.suspension.stiffness, restLength: def.suspension.restLength, centerOfMass: [...def.centerOfMass], hullCount: def.colliders.length, horn: def.horn,
     paintMaterial: def.paintMaterial ?? s.paintMaterial, paintColor: def.paintColor, engineSound: def.engineSound ?? '', enginePitch: def.enginePitch ?? 1,
+    chargerLevel: def.supercharger?.level ?? 0, chargerOrder: def.supercharger?.order ?? 10, chargerWhine: def.supercharger?.whine ?? 0.8,
     engine: ez > len * 0.1 ? 'front' : ez < -len * 0.1 ? 'rear' : 'mid',
   });
   const front = Math.max(...def.wheels.map((w) => w.position[2]));

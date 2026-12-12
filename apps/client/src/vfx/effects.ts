@@ -5,6 +5,7 @@ import {
   type Behavior,
 } from 'three.quarks';
 import { damageConfig } from '@smashhole/shared';
+import { GlowPool } from './glow.ts';
 
 // All particle effects run through one three.quarks BatchedRenderer; systems sharing a material batch together.
 
@@ -33,7 +34,7 @@ const grow = (a: number, b: number) => new SizeOverLife(new PiecewiseBezier([[ne
 const gravity = (g = 9.8) => new ApplyForce(new QV3(0, -1, 0), new ConstantValue(g));
 const UP = new THREE.Vector3(0, 0, 1);
 
-interface Flash { light: THREE.PointLight; t: number; life: number; peak: number }
+interface Flash { pos: THREE.Vector3; t: number; life: number; peak: number; range: number }
 interface Ring { mesh: THREE.Mesh; t: number; life: number; size: number }
 
 export interface Emitter { emitter: THREE.Object3D; rate: ConstantValue; system: ParticleSystem }
@@ -46,12 +47,17 @@ export class Effects {
   private rings: Ring[] = [];
   private scorches: THREE.Mesh[] = [];
   private readonly scene: THREE.Scene;
+  /** Where every moving light comes from; see GlowPool. */
+  readonly glows: GlowPool;
+  private capture?: ParticleSystem[];
+  private warming?: { frames: number; done: () => void };
   private readonly scorchMat = new THREE.MeshStandardMaterial({ map: radialTexture([[0, 'rgba(10,8,6,0.95)'], [0.6, 'rgba(15,12,10,0.6)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1 });
   private readonly ringMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     scene.add(this.batch);
+    this.glows = new GlowPool(scene);
   }
 
   /** Live particles across every system, for the F3 overlay's budget line. */
@@ -82,6 +88,7 @@ export class Effects {
     this.scene.add(ps.emitter);
     ps.emitter.updateMatrixWorld();
     this.batch.addSystem(ps);
+    this.capture?.push(ps);
   }
 
   sparks(pos: THREE.Vector3, dir: THREE.Vector3, count = 20) {
@@ -129,10 +136,7 @@ export class Effects {
       behaviors: [gravity(), new ColorOverLife(new Gradient([[c3(1, 0.85, 0.5), 0], [c3(1, 0.3, 0), 1]], [[1, 0], [0, 1]]))],
     });
 
-    const light = new THREE.PointLight(0xffa040, 0, 40 * scale, 1.6);
-    light.position.copy(pos).setY(pos.y + 1.5);
-    this.scene.add(light);
-    this.flashes.push({ light, t: 0, life: 0.7, peak: 900 * scale });
+    this.flashes.push({ pos: pos.clone().setY(pos.y + 1.5), t: 0, life: 0.7, peak: 900 * scale, range: 40 * scale });
 
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2), this.ringMat.clone());
     ring.position.copy(pos).setY(0.15);
@@ -178,14 +182,46 @@ export class Effects {
     setTimeout(() => { e.emitter.removeFromParent(); this.batch.deleteSystem(e.system); }, 4000);
   }
 
+  /**
+   * While loading: set off a real explosion, glass, sparks, dust and every car emitter at `at`, where the loading
+   * screen hides them, then clear them away after a few frames. Compiling shaders isn't enough: the GPU driver only
+   * finishes the job the first time something is drawn, and doing that mid-game freezes the frame.
+   */
+  warmUp(at: THREE.Vector3) {
+    const systems: ParticleSystem[] = [];
+    this.capture = systems;
+    this.explosion(at);
+    this.glass(at);
+    this.sparks(at, UP);
+    this.dust(at);
+    this.capture = undefined;
+    const emitters = (['smoke', 'blackSmoke', 'fire', 'tire'] as const).map((k) => {
+      const e = this.emitter(k);
+      e.rate.value = 200;
+      e.emitter.position.copy(at);
+      this.scene.add(e.emitter);
+      return e;
+    });
+    this.warming = { frames: 20, done: () => {
+      for (const ps of [...systems, ...emitters.map((e) => e.system)]) { ps.emitter.removeFromParent(); this.batch.deleteSystem(ps); }
+      for (const r of this.rings) this.scene.remove(r.mesh);
+      this.rings = [];
+      this.flashes = [];
+      this.scene.remove(this.scorches.pop()!);
+      this.shakeTime = 0;
+    } };
+  }
+
   update(dt: number) {
+    if (this.warming && --this.warming.frames <= 0) { this.warming.done(); this.warming = undefined; }
     this.batch.update(dt);
     for (const f of this.flashes) {
       f.t += dt;
       const k = Math.max(0, 1 - f.t / f.life);
-      f.light.intensity = f.peak * k * k * (0.8 + Math.random() * 0.4);
+      if (k > 0) this.glows.add(f.pos, 0xffa040, f.peak * k * k * (0.8 + Math.random() * 0.4), f.range, 1.6);
     }
-    this.flashes = this.flashes.filter((f) => (f.t < f.life ? true : (this.scene.remove(f.light), false)));
+    this.flashes = this.flashes.filter((f) => f.t < f.life);
+    this.glows.flush();
     for (const r of this.rings) {
       r.t += dt;
       const k = r.t / r.life;

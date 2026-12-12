@@ -9,7 +9,6 @@ import { buildCarView, crackGlass, type CarView, type PartView } from './render/
 import type { Effects, Emitter } from './vfx/effects.ts';
 import type { GameAudio } from './audio.ts';
 import type { Debris } from './debris.ts';
-import { spawnRagdoll, type Ragdoll } from './ragdoll.ts';
 import type { Pose } from './net/interp.ts';
 import type { CarAsset } from './carAsset.ts';
 
@@ -39,16 +38,13 @@ export class Car {
   fuse: number | null = null;
   wrecked = false;
   wreckAge = 0;
-  driverIn = true;
-  ragdoll?: Ragdoll;
-  private ragdollAge = 0;
   private readonly ctx: GameCtx;
   private readonly bounds = new Map<string, THREE.Box3>();
   private readonly prev = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private readonly curr = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private beepIn = 0;
   private time = 0;
-  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; light: THREE.PointLight };
+  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; glow: THREE.Vector3 };
 
   constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset; scale?: number; restitution?: number } = {}) {
     this.scale = opts.scale ?? 1;
@@ -86,16 +82,13 @@ export class Car {
     const fx = ctx.effects;
     const smoke = fx.emitter('smoke'), black = fx.emitter('blackSmoke'), fire = fx.emitter('fire');
     for (const e of [smoke, black, fire]) { e.emitter.position.copy(at); this.view.root.add(e.emitter); }
-    const light = new THREE.PointLight(0xff7a20, 0, 12, 2);
-    light.position.copy(at).setY(at.y + 0.6);
-    this.view.root.add(light);
     const tires = def.wheels.map((w, i) => ({ w, i })).filter(({ w }) => !w.steer).map(({ w }) => {
       const e = fx.emitter('tire');
       e.emitter.position.set(w.position[0], w.position[1] - 0.3, w.position[2]);
       this.view.root.add(e.emitter);
       return e;
     });
-    this.fx = { smoke, black, fire, tires, light };
+    this.fx = { smoke, black, fire, tires, glow: at.clone().setY(at.y + 0.6) };
     this.snapshot();
     this.prev.p.copy(this.curr.p); this.prev.q.copy(this.curr.q);
   }
@@ -182,7 +175,6 @@ export class Car {
 
     const world = this.localToWorld(ev.localPoint);
     this.ctx.audio.impact(ev.impulse, world);
-    if (ev.impulse > D.ejectImpulse) this.ejectDriver();
     // Remote cars wreck when their owner says so (gameEvent), never from our own bookkeeping.
     if (!this.remote && bodyWrecked([...this.states.values()], D.wreckBodyAverage)) this.wreck(ev.magnitude === 0 ? 'fire' : 'crash');
   }
@@ -246,22 +238,7 @@ export class Car {
     this.ctx.effects.sparks(at, new THREE.Vector3(0, 1, 0), 40);
   }
 
-  ejectDriver() {
-    if (!this.driverIn) return;
-    this.driverIn = false;
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.curr.q);
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.curr.q);
-    const at = this.curr.p.clone().addScaledVector(up, 1.7).addScaledVector(fwd, 0.6);
-    const lv = this.vehicle.body.linvel();
-    const vel = new THREE.Vector3(lv.x, lv.y, lv.z).addScaledVector(up, 6).addScaledVector(fwd, 4);
-    this.ragdoll = spawnRagdoll(this.ctx.R, this.ctx.world, at, this.curr.q, vel);
-    this.ctx.scene.add(this.ragdoll.group);
-    this.ctx.audio.scream(at);
-    const glass = this.view.parts.get('glass_front');
-    if (glass && !this.states.get('glass_front')!.gone) { this.states.get('glass_front')!.gone = true; this.onDamageEvent({ kind: 'shatter', part: 'glass_front' }); }
-  }
-
-  /** Total wreck: explosion, burning husk, driver ejected. */
+  /** Total wreck: explosion, burning husk. */
   wreck(cause: Car['wreckCause'] = 'engine') {
     if (this.wrecked) return;
     this.wrecked = true;
@@ -286,12 +263,11 @@ export class Car {
     this.view.paint.color.set(0x1c1712);
     this.view.paint.metalness = 0.2;
     this.view.paint.roughness = 0.95;
-    this.view.paint.clearcoat = 0;
+    this.view.paint.clearcoat = 0.01; // not 0: that's a different shader, compiled mid-explosion
     for (const [id, st] of this.states) {
       if (st.type === 'glass' && !st.gone) { st.gone = true; this.onDamageEvent({ kind: 'shatter', part: id }); }
       if (st.type === 'light' && !st.gone) { st.gone = true; this.onDamageEvent({ kind: 'lightBroken', part: id }); }
     }
-    this.ejectDriver();
   }
 
   update(dt: number, alpha: number, handbrake: boolean) {
@@ -334,7 +310,7 @@ export class Car {
     this.fx.smoke.rate.value = look === 'smoke' ? 14 : 0;
     this.fx.black.rate.value = look === 'blackSmoke' || burning ? 18 : 0;
     this.fx.fire.rate.value = burning ? (this.wrecked ? 60 : 28) : 0;
-    this.fx.light.intensity = burning ? 25 + Math.random() * 30 : 0;
+    if (burning) this.ctx.effects.glows.add(root.localToWorld(this.fx.glow.clone()), 0xff7a20, 25 + Math.random() * 30, 12);
 
     const lv = v.body.linvel();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.curr.q);
@@ -349,11 +325,6 @@ export class Car {
       if (this.fuse <= 0) this.wreck('engine');
     }
     if (this.wrecked) this.wreckAge += dt;
-    if (this.ragdoll) {
-      this.ragdoll.sync();
-      this.ragdollAge += dt;
-      if (this.ragdollAge > D.ragdollSeconds) { this.ragdoll.dispose(); this.ragdoll = undefined; }
-    }
   }
 
   get engine() { return [...this.states.values()].find((s) => s.type === 'engine')!; }
@@ -368,6 +339,5 @@ export class Car {
     for (const e of [this.fx.smoke, this.fx.black, this.fx.fire, ...this.fx.tires]) this.ctx.effects.removeEmitter(e);
     this.view.root.removeFromParent();
     this.vehicle.dispose();
-    this.ragdoll?.dispose();
   }
 }

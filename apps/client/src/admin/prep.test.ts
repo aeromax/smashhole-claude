@@ -150,6 +150,8 @@ describe('Car Prep pipeline', () => {
     expect(def.colliders).toHaveLength(4);
     expect([def.engineSound, def.enginePitch]).toEqual(['shitbox', undefined]);
     expect(buildCar(m, { ...defaultSettings(m), id: 'x', engineSound: '', enginePitch: 0.8 }).def).toMatchObject({ enginePitch: 0.8 });
+    expect(def.supercharger).toBeUndefined();
+    expect(buildCar(m, { ...defaultSettings(m), id: 'x', chargerLevel: 1.5 }).def.supercharger).toEqual({ level: 1.5, order: 10, whine: 0.8 });
     expect(def.wheels.filter((w) => w.steer).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']);
     expect(def.wheels.filter((w) => w.drive).map((w) => w.part).sort()).toEqual(['wheel_FL', 'wheel_FR']); // FWD
     const ids = def.parts.map((p) => p.id);
