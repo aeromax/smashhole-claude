@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { groundConfig, maps, MapDefSchema } from '@smashhole/shared';
 import { createGrid } from '../sim/ground.ts';
 import { GroundView } from './groundView.ts';
 import { buildMapView } from './arena.ts';
 
-const terrain = { center: [0, 0], size: [20, 20], cell: 0.25, surface: 'dirt', zones: [] };
+const terrain = { center: [0, 0], size: [124, 88], cell: 0.25, surface: 'dirt', zones: [] };
 const pit = (t?: object) => MapDefSchema.parse({ ...maps['the-pit']!, ...(t ? { terrain: t } : {}) });
 const grid = () => createGrid(pit(terrain))!;
 
@@ -31,7 +31,8 @@ describe('GroundView', () => {
 
 describe('The Pit with terrain', () => {
   // dirtTexture draws on a 2D canvas; node has none.
-  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) });
+  beforeAll(() => { vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) }); });
+  afterAll(() => { vi.unstubAllGlobals(); });
   const down = (group: THREE.Object3D, x: number, z: number) => {
     group.updateMatrixWorld(true);
     return new THREE.Raycaster(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0)).intersectObject(group, true).filter((h) => h.point.y < 0.1); // ground level only: ramps are meant to be there
@@ -40,14 +41,12 @@ describe('The Pit with terrain', () => {
   it('has no flat plane or mud decal over the terrain rectangle', () => {
     const map = pit(terrain);
     const hit = (x: number, z: number) => down(buildMapView(map).group, x, z).length;
-    expect(hit(0, 0)).toBe(0);
-    expect(hit(9, -9)).toBe(0);
-    expect(hit(-9, 9)).toBe(0);
-    // Hole is not mirrored: just outside the rectangle there is still grass/dirt.
-    expect(hit(11, 0)).toBeGreaterThan(0);
-    expect(hit(0, 11)).toBeGreaterThan(0);
-    expect(hit(0, -11)).toBeGreaterThan(0);
-    for (const m of map.mud) if (Math.abs(m.position[0]) < 10 && Math.abs(m.position[2]) < 10) expect(hit(m.position[0], m.position[2])).toBe(0);
+    for (const [x, z] of [[0, 0], [60, 42], [-60, -42], [60, -42], [-60, 42]] as const) expect(hit(x, z)).toBe(0);
+    // Just outside the rectangle there is still grass.
+    for (const [x, z] of [[64, 0], [-64, 0], [0, 46], [0, -46]] as const) expect(hit(x, z)).toBeGreaterThan(0);
+    let checked = 0;
+    for (const m of map.mud) if (Math.abs(m.position[0]) < 62 && Math.abs(m.position[2]) < 44) { checked++; expect(hit(m.position[0], m.position[2])).toBe(0); }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('is unchanged without terrain', () => {

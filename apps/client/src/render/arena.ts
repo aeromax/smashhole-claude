@@ -114,22 +114,16 @@ export function buildMapView(map: MapDef) {
   scene.add(grass);
 
   const { radiusX, radiusZ } = map.arena;
-  let dirtGeo: THREE.BufferGeometry = new THREE.CircleGeometry(1, 96).scale(radiusX + 12, radiusZ + 12, 1);
-  if (t) {
-    const shape = new THREE.Shape().absellipse(0, 0, radiusX + 12, radiusZ + 12, 0, Math.PI * 2, false);
-    hole(shape);
-    dirtGeo = new THREE.ShapeGeometry(shape, 48);
-    // ShapeGeometry UVs are world units; remap to 0..1 over the disc like CircleGeometry.
-    const p = dirtGeo.getAttribute('position'), uv = dirtGeo.getAttribute('uv');
-    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (2 * (radiusX + 12)) + 0.5, p.getY(i) / (2 * (radiusZ + 12)) + 0.5);
+  // With terrain the ground tiles replace the dirt disc: no rectangle covering the walls fits inside it.
+  if (!t) {
+    const dirt = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 96).scale(radiusX + 12, radiusZ + 12, 1),
+      new THREE.MeshStandardMaterial({ map: dirtTexture(), roughness: 0.95 }),
+    );
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.receiveShadow = true;
+    scene.add(dirt);
   }
-  const dirt = new THREE.Mesh(
-    dirtGeo,
-    new THREE.MeshStandardMaterial({ map: dirtTexture(), roughness: 0.95 }),
-  );
-  dirt.rotation.x = -Math.PI / 2;
-  dirt.receiveShadow = true;
-  scene.add(dirt);
 
   const mudMat = new THREE.MeshStandardMaterial({ color: 0x2e2216, roughness: 0.85, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const m of map.mud) {
