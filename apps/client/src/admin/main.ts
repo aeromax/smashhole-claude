@@ -530,7 +530,7 @@ $('#test').onclick = async () => {
     status('Test bay: drive it into the wall.', 'ok');
   } catch (e) { status(e instanceof Error ? e.message : String(e), 'bad'); }
 };
-$('#test-exit').onclick = () => { bay?.car?.dispose(); if (bay) bay.car = undefined; $('#bayhud').style.display = 'none'; };
+$('#test-exit').onclick = () => { bay?.leave(); $('#bayhud').style.display = 'none'; };
 $('#test-reset').onclick = () => bay?.reset(settings.paintColor);
 /** Physics changes respawn the test car with the new car.json (the model is unchanged). */
 function liveUpdate() {
