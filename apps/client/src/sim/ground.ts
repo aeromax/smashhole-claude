@@ -1,4 +1,4 @@
-import { groundConfig, type MapDef, type Surface } from '@smashhole/shared';
+import { groundConfig, type ImpactEvent, type MapDef, type Surface } from '@smashhole/shared';
 
 // Deformable ground as a height grid. Pure data + maths: wheels push samples down and spill the volume to raised edges.
 
@@ -168,4 +168,27 @@ export function decodeGround(g: Grid, bytes: Uint8Array): boolean {
   for (let i = 0; i < n; i++) g.height[i] = q[i]! * cfg.quantStep;
   g.disturbed.set(bytes.subarray(n));
   return true;
+}
+
+/** Allows one crater per attacker/victim pair (either order) per dedupe window; ignores attacker-less impacts. */
+export class CraterGate {
+  private seen = new Map<string, number>();
+  allow(ev: ImpactEvent, now: number): boolean {
+    if (ev.attackerId === null) return false;
+    for (const [k, t] of this.seen) if (now - t >= cfg.craterDedupeSeconds) this.seen.delete(k);
+    const key = ev.attackerId < ev.carId ? `${ev.attackerId}|${ev.carId}` : `${ev.carId}|${ev.attackerId}`;
+    if (this.seen.has(key)) return false;
+    this.seen.set(key, now);
+    return true;
+  }
+}
+
+/** Vertical speed gained in one step (m/s); non-null only for a hard landing with a wheel down. */
+export function landingCrater(prevVy: number, vy: number, wheelsOnGround: number): number | null {
+  const d = vy - prevVy;
+  return wheelsOnGround > 0 && d >= cfg.landingMinDrop ? d : null;
+}
+
+export function craterSize(size: number): { radius: number; depth: number } {
+  return { radius: size * cfg.craterRadiusPerImpulse, depth: Math.min(size * cfg.craterDepthPerImpulse, cfg.craterMaxDepth) };
 }

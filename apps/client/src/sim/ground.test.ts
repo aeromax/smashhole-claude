@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { ImpactEvent } from '@smashhole/shared';
 import { groundConfig, maps, MapDefSchema } from '@smashhole/shared';
-import { applyCrater, applyWheel, createGrid, decodeGround, encodeGround, gripAt, heightAt, surfaceAt, resetGrid, tileIndex, type Grid, type WheelContact } from './ground.ts';
+import { CraterGate, craterSize, landingCrater, applyCrater, applyWheel, createGrid, decodeGround, encodeGround, gripAt, heightAt, surfaceAt, resetGrid, tileIndex, type Grid, type WheelContact } from './ground.ts';
 
 const base = maps['the-plate']!;
 const map = (over: object = {}) => MapDefSchema.parse({
@@ -126,5 +127,22 @@ describe('ground grid', () => {
     resetGrid(g);
     expect(g.height.every((h) => h === 0)).toBe(true);
     expect(surfaceAt(g, -4, -4)).toBe('mud');
+  });
+});
+
+describe('crater gating', () => {
+  const ev = (attackerId: string | null, carId: string) => ({ attackerId, carId, impulse: 1e5 }) as ImpactEvent;
+  it('gates by attacker and unordered pair within the dedupe window', () => {
+    const gate = new CraterGate();
+    expect(gate.allow(ev(null, 'B'), 0)).toBe(false);
+    expect(gate.allow(ev('A', 'B'), 0)).toBe(true);
+    expect(gate.allow(ev('B', 'A'), 0.1)).toBe(false);
+    expect(gate.allow(ev('A', 'B'), 0.4)).toBe(true);
+  });
+  it('detects landings and sizes craters', () => {
+    expect(landingCrater(-12, 0, 4)).not.toBeNull();
+    expect(landingCrater(-3, 0, 4)).toBeNull();
+    expect(landingCrater(-12, 0, 0)).toBeNull();
+    expect(craterSize(1e7).depth).toBe(0.25);
   });
 });

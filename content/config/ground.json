@@ -19,7 +19,7 @@
   "craterDepthPerImpulse": 0.00002,
   "craterRadiusPerImpulse": 0.00005,
   "craterDedupeSeconds": 0.3,
-  "landingMinDrop": 2,
+  "landingMinDrop": 6,
   "snapshotMaxBytes": 262144,
   "snapshotWaitSeconds": 3,
   "quantStep": 0.005
