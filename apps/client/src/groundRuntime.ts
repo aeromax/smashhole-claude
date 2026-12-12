@@ -77,6 +77,12 @@ export class GroundRuntime {
   reset() {
     if (!this.grid) return;
     resetGrid(this.grid);
+    this.refresh();
+  }
+
+  /** After the whole grid changed (reset, or a late joiner's snapshot): rebuild every collider and redraw. */
+  refresh() {
+    if (!this.grid) return;
     this.dirty.clear();
     this.physics!.rebuildAll();
     this.view!.updateAll();

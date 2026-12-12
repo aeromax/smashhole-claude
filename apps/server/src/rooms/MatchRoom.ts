@@ -2,7 +2,7 @@ import { CloseCode, Room, type Client } from '@colyseus/core';
 import { randomBytes } from 'node:crypto';
 import {
   DEFAULT_CAR, FxSchema, HitClaimSchema, HostSchema, ImpactEventSchema, LOBBY_MAP, MSG, PropBreakSchema, PropOwnSchema, SNAPSHOT_BYTES, SetupSchema, StatSchema, WreckedSchema,
-  comedyConfig, damageConfig, mutatorsConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
+  comedyConfig, damageConfig, groundConfig, mutatorsConfig, decodePropStates, decodeSnapshot, encodePropStates, mapForMode, maps, modesConfig, netConfig, propsConfig, serverConfig,
   type GameEvent, type ImpactEvent, type ModeId, type Phase, type ResultsMsg, type WreckedMsg,
 } from '@smashhole/shared';
 import { MatchState, Player } from './state.ts';
@@ -85,6 +85,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private rouletteIn = 0;
   /** What each player picked in the garage, while Car Roulette has swapped them. */
   private readonly picks = new Map<string, string>();
+  /** Late joiners each source still owes its ground to, oldest first. */
+  private readonly groundWaiting = new Map<string, string[]>();
   private readonly ctx: ModeContext = {
     state: this.state,
     emit: (e) => this.emit(e),
@@ -125,6 +127,13 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       out[0] = p.slot;
       out.set(bytes, 1);
       this.broadcastBytes(MSG.snapshot, out, { except: [client, ...this.botClients()] });
+    });
+
+    // A source's ground for the oldest joiner waiting on it. Relayed once, never stored.
+    this.onMessageBytes(MSG.ground, (client, bytes: Uint8Array) => {
+      if (!this.allow(client, MSG.ground) || bytes.byteLength > groundConfig.snapshotMaxBytes) return;
+      const to = this.groundWaiting.get(client.sessionId)?.shift();
+      if (to) this.clients.find((c) => c.sessionId === to)?.sendBytes(MSG.ground, bytes);
     });
 
     this.onMessage(MSG.impact, (client, raw: unknown) => {
@@ -266,6 +275,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
     client.send(MSG.props, this.props.snapshot()); // walls already down, toppled props where they came to rest
     if (this.state.phase === 'results' && this.lastResults) client.send(MSG.results, this.lastResults);
+    if (!bot) this.requestGround(client.sessionId);
     console.log(`[room ${this.roomId}] ${nickname} joined (${client.sessionId}), ${this.clients.length} in room`);
   }
 
@@ -284,6 +294,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
     client.send(MSG.props, this.props.snapshot());
     if (this.state.phase === 'results' && this.lastResults) client.send(MSG.results, this.lastResults);
+    if (p && !p.bot) this.requestGround(client.sessionId); // it may have missed carving while away
     console.log(`[room ${this.roomId}] ${p?.nickname ?? client.sessionId} reconnected`);
   }
 
@@ -295,6 +306,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     void kickFromVoice(this.roomId, client.sessionId);
     this.props.release(client.sessionId);
     this.budgets.delete(client.sessionId);
+    this.groundWaiting.delete(client.sessionId);
+    for (const q of this.groundWaiting.values()) { const i = q.indexOf(client.sessionId); if (i >= 0) q.splice(i, 1); }
     this.mode.onPlayerLeave(client.sessionId);
     if (this.state.hostId === client.sessionId) this.state.hostId = [...this.state.players].find(([, q]) => !q.bot)?.[0] ?? '';
     // Bots go with the page that drives them.
@@ -303,6 +316,22 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   }
 
   onDispose() { activeCodes.delete(this.roomId); }
+
+  /**
+   * On a terrain map, ask someone who has the ground (the host, else the earliest-joined connected human) to send it to
+   * `joiner`. Nobody else connected: the joiner keeps its fresh ground.
+   */
+  private requestGround(joiner: string) {
+    if (!maps[this.state.mapId]?.terrain) return;
+    const able = (id: string) => { const p = this.state.players.get(id); return id !== joiner && !!p?.connected && !p.bot; };
+    const sourceId = able(this.state.hostId) ? this.state.hostId : [...this.state.players.keys()].find(able);
+    const source = sourceId ? this.clients.find((c) => c.sessionId === sourceId) : undefined;
+    if (!source) return;
+    source.send(MSG.ground, { for: joiner });
+    const q = this.groundWaiting.get(source.sessionId) ?? [];
+    q.push(joiner);
+    this.groundWaiting.set(source.sessionId, q);
+  }
 
   /** Bot sockets live in the host's page, which already has every car: no point relaying snapshots to them. */
   private botClients() { return this.clients.filter((c) => this.state.players.get(c.sessionId)?.bot); }
@@ -435,6 +464,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     }
     // Every round starts with fresh cars on the round's map, placed during the countdown.
     if (phase === 'countdown') {
+      this.groundWaiting.clear(); // any ground in flight is from before this round's map and reset
       this.restorePicks();
       this.resetProps();
       this.clearRoles();
@@ -463,6 +493,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.mode = new FreeRoam(this.ctx);
     this.state.mode = 'free-roam';
     this.state.mapId = this.lobbyMap;
+    this.groundWaiting.clear();
     this.restorePicks();
     this.resetProps();
     this.clearRoles();

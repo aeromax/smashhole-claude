@@ -233,6 +233,29 @@ describe('mode arbitration over the wire', () => {
     await a.leave(); await b.leave();
   });
 
+  it('asks the host for the ground when someone joins a terrain map and relays its reply to the joiner only', async () => {
+    const a = await new Client(url).create(serverConfig.roomName, {});
+    const asks: unknown[] = [], aGot: Uint8Array[] = [], bGot: Uint8Array[] = [];
+    a.onMessage(MSG.ground, (m: unknown) => { if (m instanceof Uint8Array) aGot.push(m); else asks.push(m); });
+    a.onMessage(MSG.impactLog, () => {}); a.onMessage(MSG.props, () => {});
+    await until(() => a.state.players?.size === 1);
+    expect(asks).toEqual([]); // nobody to ask for the first player
+    const b = await new Client(url).joinById(a.roomId, {});
+    b.onMessage(MSG.ground, (m: Uint8Array) => bGot.push(m));
+    b.onMessage(MSG.impactLog, () => {}); b.onMessage(MSG.props, () => {});
+    await until(() => asks.length === 1);
+    expect(asks[0]).toEqual({ for: b.sessionId });
+    b.sendBytes(MSG.ground, new Uint8Array([9])); // nobody is waiting on b: dropped
+    a.sendBytes(MSG.ground, new Uint8Array(262145)); // over snapshotMaxBytes: dropped, b still waiting
+    a.sendBytes(MSG.ground, new Uint8Array([1, 2, 3]));
+    await until(() => bGot.length === 1);
+    a.sendBytes(MSG.ground, new Uint8Array([4])); // b already served: dropped
+    await wait(300);
+    expect(bGot.map((x) => [...x])).toEqual([[1, 2, 3]]);
+    expect(aGot).toEqual([]);
+    await a.leave(); await b.leave();
+  });
+
   it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {
     const a = await new Client(url).create(serverConfig.roomName, {});
     a.onMessage(MSG.impactLog, () => {}); a.onMessage(MSG.gameEvent, () => {});

@@ -39,6 +39,7 @@ import { MutatorView } from './comedy/mutators.ts';
 import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 import { GroundRuntime } from './groundRuntime.ts';
+import { groundInbox, packGround } from './net/groundSync.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -84,6 +85,7 @@ let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
 const ground = new GroundRuntime(R, world, arena.scene);
 ground.load(map, mapPhys.groundBody);
+const groundIn = groundInbox(() => ground.grid, () => ground.refresh());
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
 let movers = new Movers(R, world, arena.scene, map);
@@ -374,6 +376,7 @@ async function join() {
     }
   }
   me = room.sessionId;
+  groundIn.open();
   // Network meter for the F3 overlay: count every byte through the one connection (it survives reconnects).
   const conn = room.connection;
   const send = conn.send.bind(conn), onmessage = conn.events.onmessage;
@@ -419,10 +422,20 @@ async function join() {
   room.onMessage(MSG.propOwn, (m: PropOwnerMsg) => props.setOwner(m));
   room.onMessage(MSG.propState, (bytes: Uint8Array) => { const list = decodePropStates(bytes); if (list) props.onStates(list); });
   room.onMessage(MSG.propBreak, (m: PropBrokenMsg) => props.onBroken(m));
+  // Late joiners: the server asks one of us for our ground ({ for }) and hands the deflated bytes to the joiner.
+  room.onMessage(MSG.ground, (m: Uint8Array | { for: string }) => {
+    if (!(m instanceof Uint8Array)) {
+      if (ground.grid) void packGround(ground.grid).then((bytes) => room?.sendBytes(MSG.ground, bytes));
+      return;
+    }
+    const st = state();
+    if (st?.mapId && st.mapId !== map.id) loadMap(st.mapId); // the room's map, before its ground goes on it
+    void groundIn.receive(m);
+  });
   // A dropped socket: the server holds our seat for serverConfig.reconnectSeconds and the SDK retries by itself. If it
   // gives up (the server restarted, so the room is gone), onLeave fires and serverLost() reloads into the same room code.
   room.onDrop(() => netBanner('Connection lost — reconnecting…'));
-  room.onReconnect(() => netBanner(''));
+  room.onReconnect(() => { netBanner(''); groundIn.open(); });
   const code = room.roomId;
   room.onLeave(() => { if (leaving) return; status.textContent = `${map.name} · disconnected`; void serverLost(code); });
   while (!myPlayer()) await new Promise((r) => setTimeout(r, 30)); // first state patch
