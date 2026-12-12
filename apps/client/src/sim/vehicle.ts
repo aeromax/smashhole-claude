@@ -29,6 +29,8 @@ export class Vehicle {
   shifting = 0;
   steer = 0;
   throttleOut = 0;
+  /** Driver's brake input as sent in snapshots (before reverse swaps it with throttle). */
+  brakeOut = 0;
   /** Engine power multiplier from damage (1 = healthy). */
   power = 1;
   /** Constant steering offset from bent wheels, radians. */
@@ -149,6 +151,7 @@ export class Vehicle {
     const target = Math.max(wheelRpm, def.idleRpm + drive * (def.shiftDownRpm - def.idleRpm) * (this.gear === 0 ? 1 : 0));
     this.rpm += (target - this.rpm) * Math.min(1, dt * 12);
     this.throttleOut = drive;
+    this.brakeOut = input.brake;
 
     const driven = def.wheels.filter((w) => w.drive).length;
     const limited = absSpeed > topSpeed * (this.reversing ? 0.25 : 1) || this.rpm >= def.redlineRpm - 1;

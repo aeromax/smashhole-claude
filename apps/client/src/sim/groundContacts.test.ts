@@ -25,7 +25,7 @@ describe('slipLong', () => {
 
 describe('RemoteContacts', () => {
   const pose = (o: Partial<Pose> = {}): Pose => ({
-    pos: [0, 1, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], steer: 0, throttle: 0, rpm: 0,
+    pos: [0, 1, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], steer: 0, throttle: 0, brake: 0, rpm: 0,
     wheelSpin: sedan.wheels.map(() => 0), suspension: sedan.wheels.map((w) => ({ ...sedan.suspension, ...w.suspension }).restLength), stale: false, ...o,
   });
   it('puts four contacts under the wheel mounts', () => {
@@ -108,5 +108,25 @@ describe('ownContacts slip sign', () => {
     const { v, out, step } = flat();
     while (v.speed < 10) step({ ...NO_INPUT, throttle: 1 });
     for (let k = 0; k < 20; k++) { step({ ...NO_INPUT, brake: 1 }); for (const c of out) expect(c.slipLong).toBeLessThanOrEqual(0); }
+  });
+});
+
+describe('own and remote slip agree', () => {
+  it('same throttle, brake and speed give the same slipLong', () => {
+    const world = createWorld(R, physicsConfig);
+    buildMapPhysics(R, world, maps['the-pit']!);
+    const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
+    const own: WheelContact[] = [], remote: WheelContact[] = [];
+    for (let k = 0; k < 4 / dt; k++) {
+      v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step();
+    }
+    ownContacts(v, sedan, dt, own);
+    const q = v.body.rotation(), t = v.body.translation(), vel = v.body.linvel();
+    new RemoteContacts(sedan).sample({
+      pos: [t.x, t.y, t.z], rot: [q.x, q.y, q.z, q.w], vel: [vel.x, vel.y, vel.z], steer: v.steer, throttle: v.throttleOut, brake: v.brakeOut, rpm: 0,
+      wheelSpin: [0, 0, 0, 0], suspension: [0, 1, 2, 3].map((i) => v.controller.wheelSuspensionLength(i) ?? 0), stale: false,
+    }, dt, remote);
+    expect(own).toHaveLength(4);
+    own.forEach((c, i) => expect(Math.abs(c.slipLong - remote[i]!.slipLong)).toBeLessThan(0.05));
   });
 });

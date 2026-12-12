@@ -4,7 +4,7 @@ export interface Pose {
   pos: [number, number, number];
   rot: [number, number, number, number];
   vel: [number, number, number];
-  steer: number; throttle: number; rpm: number;
+  steer: number; throttle: number; brake: number; rpm: number;
   wheelSpin: number[]; suspension: number[];
   /** true while extrapolating past the newest snapshot */
   stale: boolean;
@@ -61,7 +61,7 @@ export class SnapshotBuffer {
       return {
         pos: [lerp(prev.pos[0], next.pos[0], k), lerp(prev.pos[1], next.pos[1], k), lerp(prev.pos[2], next.pos[2], k)],
         rot: slerp(prev.rot, next.rot, k),
-        vel: next.vel, steer: lerp(prev.steer, next.steer, k), throttle: next.throttle, rpm: lerp(prev.rpm, next.rpm, k),
+        vel: next.vel, steer: lerp(prev.steer, next.steer, k), throttle: next.throttle, brake: lerp(prev.brake, next.brake, k), rpm: lerp(prev.rpm, next.rpm, k),
         wheelSpin: next.wheelSpin.map((w, j) => lerp(prev.wheelSpin[j]!, w, k)), suspension: next.suspension.map((w, j) => lerp(prev.suspension[j]!, w, k)),
         stale: false,
       };
