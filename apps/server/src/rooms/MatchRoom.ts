@@ -161,12 +161,13 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const p = this.state.players.get(client.sessionId);
       // Rule one: the victim decides its own damage. Only accept impacts on your own car's current life.
       if (!r.success || !p || r.data.carId !== client.sessionId || r.data.life !== p.life) return;
-      const ev = r.data;
+      // An attacker that isn't a current player is nulled before anyone sees it: clients dedupe craters per attacker pair.
+      const ev = r.data.attackerId && !this.state.players.has(r.data.attackerId) ? { ...r.data, attackerId: null } : r.data;
       const log = this.impactLog.get(client.sessionId) ?? [];
       if (log.length < 400) log.push(ev);
       this.impactLog.set(client.sessionId, log);
-      if (this.state.phase === 'playing') this.comedy.onImpact(client.sessionId, ev.attackerId && this.state.players.has(ev.attackerId) ? ev.attackerId : null, ev.impulse);
-      if (ev.attackerId && this.state.players.has(ev.attackerId)) {
+      if (this.state.phase === 'playing') this.comedy.onImpact(client.sessionId, ev.attackerId, ev.impulse);
+      if (ev.attackerId) {
         this.ctx.lastHit.set(client.sessionId, { attacker: ev.attackerId, at: this.elapsed, impulse: ev.impulse });
         this.contact(client.sessionId, ev.attackerId, ev.impulse);
         if (this.state.phase === 'playing') this.damage(client.sessionId, ev.attackerId, ev.impulse);

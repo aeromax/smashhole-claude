@@ -145,8 +145,9 @@ describe('server', () => {
     a.send(MSG.impact, ev);
     a.send(MSG.impact, { ...ev, carId: b.sessionId }); // not your car: dropped
     a.send(MSG.impact, { ...ev, life: 5 }); // stale life: dropped
+    a.send(MSG.impact, { ...ev, attackerId: 'ghost' }); // unknown attacker: relayed as attacker-less
     await wait(300);
-    expect(got).toEqual([ev]);
+    expect(got).toEqual([ev, { ...ev, attackerId: null }]);
     await a.leave(); await b.leave();
   });
 
