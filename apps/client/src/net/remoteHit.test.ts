@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { physicsConfig } from '@smashhole/shared';
+import { damageConfig, netConfig, physicsConfig } from '@smashhole/shared';
 import { createWorld, initRapier, type Rapier } from '../sim/world.ts';
-import { recentMax, touchingPair } from './remoteHit.ts';
+import { bounceImpulse, closingSpeed, hitSpeed, recentMax, touchingPair, towardSelf, type V3 } from './remoteHit.ts';
 
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
@@ -9,10 +9,67 @@ beforeAll(async () => { R = await initRapier(); });
 describe('recentMax', () => {
   it('keeps the fastest speed for the window, then follows the current one', () => {
     const seen = new Map<string, { speed: number; at: number }>();
-    expect(recentMax(seen, 'a', 22, 0, 100)).toBe(22);
-    expect(recentMax(seen, 'a', 0, 50, 100)).toBe(22); // the snapshot already shows the stop; the pose is still arriving
-    expect(recentMax(seen, 'b', 3, 50, 100)).toBe(3);
-    expect(recentMax(seen, 'a', 0, 150, 100)).toBe(0);
+    expect(recentMax(seen, 'a', 22, 0, 50)).toBe(22);
+    expect(recentMax(seen, 'a', 0, 33, 50)).toBe(22); // the snapshot already shows the stop; the pose is still arriving
+    expect(recentMax(seen, 'b', 3, 33, 50)).toBe(3);
+    expect(recentMax(seen, 'a', 0, 60, 50)).toBe(0);
+  });
+});
+
+describe('remote hit speed', () => {
+  // As main.ts does it: normal toward us; relative closing speed gates, the remote's own share counts; both held for a
+  // snapshot interval and three steps.
+  const windowMs = 1000 / netConfig.snapshotHz + 3 * 1000 / physicsConfig.fixedHz;
+  const ram = { x: 0, y: 0.8, z: 4 }, me = { x: 0, y: 0.8, z: 8.7 }; // remote behind us, nose to tail
+  const v = (x: number, y: number, z: number): V3 => ({ x, y, z });
+  type Seen = Map<string, { speed: number; at: number }>;
+  const speed = (seen: Seen, vRemote: number[], stale: boolean, vSelf: V3, normal: V3 | null, now: number, self = me, remote = ram) => {
+    const n = towardSelf(normal, self, remote, v(0, 0, 0));
+    const rel = recentMax(seen, 'k', closingSpeed(vRemote, stale, vSelf, n), now, windowMs);
+    return recentMax(seen, 'k#own', hitSpeed(rel, vRemote, stale, n), now, windowMs);
+  };
+  const counts = (s: number) => s > 1; // shove's threshold
+  const hit = (s: number) => bounceImpulse(s, 1350, 1350);
+
+  it('a real ram, 20 m/s into a parked car, gives the full bounce', () => {
+    const s = speed(new Map(), [0, 0, 20], false, v(0, 0, 0), v(0, 0, -1), 0); // normal from Rapier, either sign
+    expect(s).toBeCloseTo(20);
+    expect(hit(s)).toBeCloseTo(27000);
+    expect(hit(s)).toBeGreaterThan(damageConfig.minImpulse);
+  });
+
+  it('driving 20 m/s into a parked remote is no hit from it', () => {
+    const n = towardSelf(v(0, 0, 1), me, ram, v(0, 0, 0));
+    expect(closingSpeed([0, 0, 0], false, v(0, 0, -20), n)).toBeCloseTo(20); // passes the gate
+    const s = speed(new Map(), [0, 0, 0], false, v(0, 0, -20), v(0, 0, 1), 0);
+    expect(s).toBe(0);
+    expect(counts(s)).toBe(false);
+  });
+
+  it('a convoy at the same speed is no hit', () => {
+    expect(counts(speed(new Map(), [0, 0, 20], false, v(0, 0, 20), v(0, 0, 1), 0))).toBe(false);
+  });
+
+  it('an offset car alongside at the same speed is no hit, even on the centre line', () => {
+    const beside = { x: 1.9, y: 0.8, z: 7.2 };
+    expect(counts(speed(new Map(), [0, 0, 20], false, v(0, 0, 20), v(-1, 0, 0), 0, me, beside))).toBe(false);
+    expect(counts(speed(new Map(), [0, 0, 20], false, v(0, 0, 20), null, 0, me, beside))).toBe(false);
+  });
+
+  it('a stale remote frozen against us is no hit, whatever velocity it last sent', () => {
+    expect(counts(speed(new Map(), [0, 0, 20], true, v(0, 0, 0), v(0, 0, 1), 0))).toBe(false);
+  });
+
+  it('a hit still counts when the touch shows just after the snapshot already says stopped', () => {
+    const seen: Seen = new Map();
+    speed(seen, [0, 0, 20], false, v(0, 0, 0), null, 0); // charging in, not touching yet
+    expect(counts(speed(seen, [0, 0, -1.5], false, v(0, 0, 0), v(0, 0, 1), 68))).toBe(true); // measured in the e2e
+  });
+
+  it('a graze after the window is no hit, though the charge before it was', () => {
+    const seen: Seen = new Map();
+    expect(counts(speed(seen, [0, 0, 20], false, v(0, 0, 0), null, 0))).toBe(true);
+    expect(counts(speed(seen, [0.3, 0, 0], false, v(0, 0, 0), v(0, 0, 1), windowMs + 1))).toBe(false); // the graze
   });
 });
 
