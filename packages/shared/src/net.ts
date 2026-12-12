@@ -19,6 +19,7 @@ export const MSG = {
   propBreak: 'pb',    // client -> server: I broke/set off this prop; server -> all: it broke (first report wins)
   stat: 'stat',       // client -> server: stats only the driver can see (airtime, flips, parts lost, fire, horns, reverse)
   fx: 'fx',           // client -> server -> others: horn, rocket flame, oil puddle (cosmetic, relayed with the sender's id)
+  ground: 'gr',       // ground snapshot (join) and crater/rut sync; rate-limited
   results: 'results', // server -> all: awards, Repair Bills and the best wreck, once when the match ends
   botToken: 'bt',     // host -> server (empty) -> host: a one-time token to join a bot with
 } as const;

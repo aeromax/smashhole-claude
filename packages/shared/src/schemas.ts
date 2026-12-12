@@ -73,6 +73,20 @@ export const AudioConfigSchema = z.object({
 export const PartTypeSchema = z.enum(['body', 'hood', 'trunk', 'door', 'bumper', 'fender', 'spoiler', 'glass', 'wheel', 'light', 'engine']);
 const byPartType = <T extends z.ZodType>(v: T) => z.object(Object.fromEntries(PartTypeSchema.options.map((k) => [k, v])) as Record<z.infer<typeof PartTypeSchema>, T>);
 
+export const SurfaceSchema = z.enum(['concrete', 'grass', 'dirt', 'mud']);
+export type Surface = z.infer<typeof SurfaceSchema>;
+
+const surfaceDef = z.object({ softness: z.number().min(0), maxDepth: z.number().min(0), grip: positive, churnedGrip: positive, drag: z.number().min(0), color: z.string(), churned: z.string(), spray: z.string().nullable() });
+export const GroundConfigSchema = z.object({
+  surfaces: z.object({ concrete: surfaceDef, grass: surfaceDef, dirt: surfaceDef, mud: surfaceDef }),
+  roll: positive, spin: positive, slipCap: positive, backShare: z.number().min(0).max(1), rimMaxFactor: z.number().min(0),
+  churnedAt: z.number().min(0).max(255),
+  tileCells: z.number().int().positive(), rebuildHz: positive, maxTileRebuildsPerFrame: z.number().int().positive(),
+  craterMaxDepth: positive, craterDepthPerImpulse: positive, craterRadiusPerImpulse: positive, craterDedupeSeconds: positive, landingMinDrop: positive,
+  snapshotMaxBytes: z.number().int().positive(), snapshotWaitSeconds: positive, quantStep: positive,
+});
+export type GroundConfig = z.infer<typeof GroundConfigSchema>;
+
 export const DamageConfigSchema = z.object({
   minImpulse: positive,
   damagePerImpulse: positive,
@@ -359,6 +373,11 @@ export const MapDefSchema = z.object({
   grandstands: z.array(placed.extend({ length: positive, rows: z.number().int().positive() })).default([]),
   mud: z.array(z.object({ position: vec3, radius: positive })).default([]),
   lightPoles: z.array(vec3).default([]),
+  /** Deformable ground (ruts, craters, per-surface grip) over this rectangle. Absent = flat static ground as before. */
+  terrain: z.object({
+    center: z.tuple([z.number(), z.number()]), size: z.tuple([positive, positive]), cell: positive.default(0.25), surface: SurfaceSchema.default('dirt'),
+    zones: z.array(z.object({ position: vec3, radius: positive, surface: SurfaceSchema })).default([]),
+  }).optional(),
   /** Flat open maps (Suburbia, Stunt Quarry): a square ground plane this wide. */
   ground: z.object({ size: positive, color: z.string() }).optional(),
   /** Static blockout geometry: houses, roads, the loop, half-pipe, quarry walls. rot is XYZ Euler radians. */

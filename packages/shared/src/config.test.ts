@@ -26,3 +26,20 @@ describe('content packs', () => {
     for (let i = 0; i < 30; i++) { const l = pickLine(packs.taunts.respawn); expect(l).not.toBe(prev); prev = l; }
   });
 });
+
+import { groundConfig, MapDefSchema, maps, MSG } from './index.ts';
+describe('ground config', () => {
+  it('has the per-surface depths, grips and message id', () => {
+    const s = groundConfig.surfaces;
+    expect([s.mud.maxDepth, s.dirt.maxDepth, s.grass.maxDepth, s.concrete.maxDepth]).toEqual([0.35, 0.15, 0.08, 0]);
+    expect([s.concrete.grip, s.grass.grip, s.dirt.grip, s.mud.grip]).toEqual([1, 0.85, 0.85, 0.5]);
+    expect(s.dirt.churnedGrip).toBe(0.75);
+    expect(s.concrete.spray).toBeNull();
+    expect(MSG.ground).toBe('gr');
+  });
+  it('defaults map terrain', () => {
+    const m = MapDefSchema.parse({ ...maps['the-pit']!, terrain: { center: [0, 0], size: [120, 84] } });
+    expect(m.terrain).toMatchObject({ cell: 0.25, surface: 'dirt', zones: [] });
+    expect(maps['the-pit']?.terrain).toBeUndefined();
+  });
+});

@@ -4,6 +4,7 @@ import physicsJson from '../../../content/config/physics.json' with { type: 'jso
 import cameraJson from '../../../content/config/camera.json' with { type: 'json' };
 import controlsJson from '../../../content/config/controls.json' with { type: 'json' };
 import damageJson from '../../../content/config/damage.json' with { type: 'json' };
+import groundJson from '../../../content/config/ground.json' with { type: 'json' };
 import graphicsJson from '../../../content/config/graphics.json' with { type: 'json' };
 import modesJson from '../../../content/config/modes.json' with { type: 'json' };
 import netJson from '../../../content/config/net.json' with { type: 'json' };
@@ -30,7 +31,7 @@ import deadMallJson from '../../../content/maps/dead-mall/map.json' with { type:
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  BotsConfigSchema, AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  BotsConfigSchema, AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GroundConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -43,6 +44,7 @@ export const physicsConfig = parseConfig('physics.json', PhysicsConfigSchema, ph
 export const cameraConfig = parseConfig('camera.json', CameraConfigSchema, cameraJson);
 export const controlsConfig = parseConfig('controls.json', ControlsConfigSchema, controlsJson);
 export const damageConfig = parseConfig('damage.json', DamageConfigSchema, damageJson);
+export const groundConfig = parseConfig('ground.json', GroundConfigSchema, groundJson);
 export const graphicsConfig = parseConfig('graphics.json', GraphicsConfigSchema, graphicsJson);
 export const modesConfig = parseConfig('modes.json', ModesConfigSchema, modesJson);
 export const netConfig = parseConfig('net.json', NetConfigSchema, netJson);
