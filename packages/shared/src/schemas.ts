@@ -62,10 +62,7 @@ export const AudioConfigSchema = z.object({
   buses: z.object({ sfx: z.number().min(0), engine: z.number().min(0), announcer: z.number().min(0), voice: z.number().min(0) }),
   impact: z.object({ minImpulse: positive, fullImpulse: positive, refDistance: positive, maxDistance: positive }),
   engine: z.object({
-    cylinders: z.number().int().positive(),
     idleLoad: z.number().min(0).max(1),
-    cutoffBase: positive,
-    cutoffLoad: z.number().min(0),
     smoothing: positive,
   }),
 });

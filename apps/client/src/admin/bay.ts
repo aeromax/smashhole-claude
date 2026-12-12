@@ -51,6 +51,8 @@ export class TestBay {
     this.def = def; this.asset = asset;
     this.car = new Car(this.ctx, def, at ? { position: [at.x, at.y + 0.3, at.z], yaw: 0 } : BAY.spawns[0]!, { asset, color });
   }
+  /** Back to the editor: remove the car and silence its engine. */
+  leave() { this.car?.dispose(); this.car = undefined; this.ctx.audio.update(0, 0, 0); }
   reset(color: string) { this.car?.dispose(); this.car = undefined; if (this.def && this.asset) this.spawn(this.def, this.asset, color); }
 
   frame(dt: number) {

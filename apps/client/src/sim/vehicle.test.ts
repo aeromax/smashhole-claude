@@ -97,6 +97,20 @@ describe('vehicle', () => {
     expect(v.wheelsOnGround).toBe(4);
   });
 
+  it('a short car held at full throttle off a ramp does not nose-dive', () => {
+    const k = 0.72; // Mini-length wheelbase and body
+    const mini = { ...car, mass: 1200,
+      wheels: car.wheels.map((w) => ({ ...w, position: [w.position[0], w.position[1], w.position[2] * k] as [number, number, number] })),
+      colliders: car.colliders.map((c) => c.type === 'box'
+        ? { ...c, halfExtents: [c.halfExtents[0], c.halfExtents[1], c.halfExtents[2] * k] as [number, number, number], offset: [c.offset[0], c.offset[1], c.offset[2] * k] as [number, number, number] }
+        : { ...c, points: c.points.map((p, i) => (i % 3 === 2 ? p * k : p)) }) };
+    const { v, run } = setup([-42, 1, 0], Math.PI / 2, mini);
+    let minPitch = 0;
+    run(6, full(), () => { if (v.wheelsOnGround === 0) minPitch = Math.min(minPitch, rotate(v.body.rotation(), [0, 0, 1])[1]); });
+    expect(minPitch).toBeGreaterThan(-0.5); // nose never more than 30° down
+    expect(v.up[1]).toBeGreaterThan(0.9);
+  });
+
   it('flips back upright with R after being stuck upside down, then enforces the cooldown', () => {
     const { v, run } = setup([0, 1, -30], 0);
     const flipped = rotate({ x: 0, y: 0, z: 1, w: 0 }, [0, 1, 0]);
