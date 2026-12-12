@@ -1,0 +1,85 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { cars, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
+import { createGrid, gripAt } from './ground.ts';
+import { GroundPhysics } from './groundPhysics.ts';
+import { RemoteContacts, slipLong } from './groundContacts.ts';
+import { NO_INPUT, Vehicle } from './vehicle.ts';
+import { horsepower } from '../carStats.ts';
+import type { Pose } from '../net/interp.ts';
+
+let R: Rapier;
+beforeAll(async () => { R = await initRapier(); });
+const dt = 1 / physicsConfig.fixedHz;
+const sedan = cars['placeholder-sedan'];
+
+describe('slipLong', () => {
+  it('is spin over ground speed', () => {
+    expect(slipLong(20, 0.3, 0)).toBeCloseTo(6);
+    expect(slipLong(10, 0.3, 3)).toBeCloseTo(0);
+    expect(slipLong(0, 0.3, 10)).toBeCloseTo(-1);
+  });
+});
+
+describe('RemoteContacts', () => {
+  const pose = (o: Partial<Pose> = {}): Pose => ({
+    pos: [0, 1, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], steer: 0, throttle: 0, rpm: 0,
+    wheelSpin: sedan.wheels.map(() => 0), suspension: sedan.wheels.map((w) => ({ ...sedan.suspension, ...w.suspension }).restLength), stale: false, ...o,
+  });
+  it('puts four contacts under the wheel mounts', () => {
+    const out: never[] = [];
+    new RemoteContacts(sedan).sample(pose(), dt, out);
+    expect(out).toHaveLength(4);
+    sedan.wheels.forEach((w, i) => { expect(out[i]).toMatchObject({ x: expect.closeTo(w.position[0], 5), z: expect.closeTo(w.position[2], 5) }); });
+  });
+  it('gives none while stale', () => {
+    const out: never[] = [];
+    new RemoteContacts(sedan).sample(pose({ stale: true }), dt, out);
+    expect(out).toHaveLength(0);
+  });
+});
+
+describe('wheelGrip', () => {
+  it('slides further with less grip in the same handbrake turn', () => {
+    const slide = (grip: number) => {
+      const world = createWorld(R, physicsConfig);
+      buildMapPhysics(R, world, maps['the-pit']!);
+      const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
+      v.wheelGrip = [grip, grip, grip, grip];
+      const run = (s: number, i = NO_INPUT) => { for (let k = 0; k < s / dt; k++) { v.step(i, dt); world.step(); } };
+      run(1);
+      run(3, { ...NO_INPUT, throttle: 1 });
+      const p0 = v.position;
+      run(1.5, { ...NO_INPUT, steer: 1, handbrake: true });
+      return Math.hypot(v.position[0] - p0[0], v.position[2] - p0[2]);
+    };
+    expect(slide(0.5)).toBeGreaterThan(slide(1) * 1.05);
+  });
+});
+
+describe('mud escape', () => {
+  it('the weakest car drives out of full-depth mud on throttle alone', () => {
+    const weakest = Object.values(cars).reduce((a, b) => (horsepower(a) / a.mass <= horsepower(b) / b.mass ? a : b));
+    const pit = maps['the-pit']!;
+    const map = MapDefSchema.parse({
+      ...pit, blocks: [], ramps: [], hayBales: [], trimeshes: [], hulls: [], mud: [],
+      terrain: { center: [0, 0], size: [32, 32], surface: 'mud' },
+    });
+    const radius = 4, depth = groundConfig.surfaces.mud.maxDepth;
+    const world = createWorld(R, physicsConfig);
+    const phys = buildMapPhysics(R, world, map);
+    const grid = createGrid(map)!;
+    for (let iz = 0; iz <= grid.nz; iz++) for (let ix = 0; ix <= grid.nx; ix++) {
+      const r = Math.hypot(grid.x0 + ix * grid.cell, grid.z0 + iz * grid.cell);
+      grid.height[iz * (grid.nx + 1) + ix] = -depth * Math.min(1, Math.max(0, radius - r));
+    }
+    new GroundPhysics(R, world, phys.groundBody, grid);
+    const v = new Vehicle(R, world, weakest, physicsConfig, { position: [0, 0.5, 0], yaw: 0 });
+    const grip = gripAt(grid, 0, 0);
+    v.wheelGrip.fill(grip);
+    v.sunkDepth = depth;
+    v.sunkSurface = 'mud';
+    for (let k = 0; k < 6 / dt; k++) { v.step({ ...NO_INPUT, throttle: 1 }, dt); world.step(); }
+    expect(Math.hypot(...v.position.filter((_, i) => i !== 1))).toBeGreaterThan(radius);
+  });
+});

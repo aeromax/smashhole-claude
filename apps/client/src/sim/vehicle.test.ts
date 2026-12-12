@@ -114,4 +114,9 @@ describe('vehicle', () => {
     run(2.5);
     expect(v.reset()).toBe(false); // 5 s cooldown
   });
+
+  it('sunk drag slows a car in mud', () => {
+    const speedAfter = (sunk: number) => { const { v, run } = setup([-20, 1, -36], 0); v.sunkDepth = sunk; v.sunkSurface = 'mud'; run(1); run(3, full()); return v.speed; };
+    expect(speedAfter(0.35)).toBeLessThan(speedAfter(0) * 0.9);
+  });
 });

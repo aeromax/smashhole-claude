@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { CarDef, PhysicsConfig, Vec3 } from '@smashhole/shared';
+import { groundConfig, type CarDef, type PhysicsConfig, type Surface, type Vec3 } from '@smashhole/shared';
 import type { Rapier } from './world.ts';
 import { autoShift, rpmFromSpeed, torqueAt } from './drivetrain.ts';
 import { yawQuat } from './layout.ts';
@@ -42,6 +42,11 @@ export class Vehicle {
   /** Moon Gravity doubles air control; oil takes grip away (0 = ice). */
   airScale = 1;
   gripScale = 1;
+  /** Per-wheel grip multiplier from the surface under each wheel (1 = full). Set by the caller. */
+  wheelGrip: number[] = [1, 1, 1, 1, 1, 1];
+  /** Mean depth of the wheels below their original surface, m, and that surface. Set by the caller; drives sunk drag. */
+  sunkDepth = 0;
+  sunkSurface: Surface = 'concrete';
   readonly lostWheels = new Set<number>();
   private stuckTime = 0;
   private cooldown = 0;
@@ -164,9 +169,16 @@ export class Vehicle {
       c.setWheelSteering(i, w.steer ? this.steer : 0);
       const rear = !w.steer;
       c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
-      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale);
+      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale * (this.wheelGrip[i] ?? 1));
     });
     c.updateVehicle(dt);
+
+    // Sunk drag: a car buried in soft ground is slowed in proportion to its mass and how deep it sits.
+    if (this.sunkDepth > 0) {
+      const k = this.mass * groundConfig.surfaces[this.sunkSurface].drag * this.sunkDepth * dt;
+      const vel = this.body.linvel();
+      this.body.applyImpulse({ x: -vel.x * k, y: 0, z: -vel.z * k }, true);
+    }
 
     this.applyAssists(input, dt, absSpeed);
     this.updateResetTimers(dt, absSpeed);
