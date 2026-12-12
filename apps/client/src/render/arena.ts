@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+export { createScene } from './lighting.ts';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -7,26 +7,9 @@ import type { MapDef } from '@smashhole/shared';
 import { arenaBoxes, eulerQuat, plateSegments, rampPoints } from '../sim/layout.ts';
 import { HAY_BALE } from '../sim/world.ts';
 
-/** Procedural dirt texture: speckled noise so the arena floor reads as ground, not plastic. */
-function dirtTexture() {
-  const size = 512;
-  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#6e5435';
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 26000; i++) {
-    const l = 25 + Math.random() * 25;
-    ctx.fillStyle = `hsla(${28 + Math.random() * 10}, 35%, ${l}%, ${0.15 + Math.random() * 0.35})`;
-    const r = Math.random() * 2.2;
-    ctx.fillRect(Math.random() * size, Math.random() * size, r, r);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 14);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
+import { Surfaces, boxUVs } from './surfaces.ts';
+import { dressVenue } from './venue.ts';
+import { finishModel, finishBlocks, trackFixtures } from './environment.ts';
 
 export function createRenderer(canvas: HTMLCanvasElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -37,95 +20,88 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   return renderer;
 }
 
-/** Sky, sun and fog shared by every map. */
-export function createScene(renderer: THREE.WebGLRenderer) {
-  const scene = new THREE.Scene();
-
-  // Sky dome doubles as the image-based light for PBR reflections.
-  const sky = new Sky();
-  sky.scale.setScalar(4000);
-  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(58), THREE.MathUtils.degToRad(140));
-  const u = sky.material.uniforms;
-  u.turbidity!.value = 6; u.rayleigh!.value = 1.6; u.mieCoefficient!.value = 0.005; u.mieDirectionalG!.value = 0.8;
-  u.sunPosition!.value.copy(sunDir);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  envScene.add(sky.clone());
-  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = 0.22;
-  scene.add(sky);
-  scene.fog = new THREE.Fog(0xb9c8d6, 140, 520);
-
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
-  sun.position.copy(sunDir).multiplyScalar(120);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
-  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 300 });
-  scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4a3b28, 0.35));
-  return { scene, sun };
-}
-
 const mapModels = import.meta.glob('../../../../content/maps/*/map.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 /** Marker, collider and hazard nodes from Blender (docs/MAPS.md): not drawn. userData.name is the unsanitised glTF name. */
 const HIDDEN = /^(SPAWN|PROP|COLMESH|COLBOX|COL|CENTER|TAXI_PICKUP|TAXI_DROPOFF|HAZARD)(_|\.|$)/;
 
-/** A Blender-built map's visual model, added to `group` once it has loaded. */
-function loadMapModel(group: THREE.Group, url: string) {
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(({ scene }) => {
-    const hidden: THREE.Object3D[] = [];
-    scene.traverse((o) => {
-      if (HIDDEN.test(String(o.userData.name ?? ''))) hidden.push(o);
-      else if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
-    });
-    for (const o of hidden) o.removeFromParent();
-    group.add(scene);
-  }, (e: unknown) => console.error('map model failed to load', url, e));
+/** This group owns its materials. It never contains shared garage assets or live props. */
+function release(root: THREE.Object3D) {
+  const materials = new Set<THREE.Material>();
+  const geometries = new Set<THREE.BufferGeometry>();
+  const textures = new Set<THREE.Texture>();
+  root.traverse(o => {
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return;
+    geometries.add(o.geometry);
+    for (const m of [o.material].flat()) materials.add(m);
+  });
+  for (const geo of geometries) geo.dispose();
+  for (const mat of materials) {
+    for (const tex of Object.values(mat)) if (tex instanceof THREE.Texture) textures.add(tex);
+    mat.dispose();
+  }
+  for (const tex of textures) tex.dispose();
+  root.removeFromParent();
 }
 
-/** Everything that belongs to one map, in one group so switching maps is remove + build. */
+/** A late GLB completion after a map switch must not attach itself to a dead scene. */
 export function buildMapView(map: MapDef) {
   const scene = new THREE.Group();
+  const surfaces = new Surfaces();
   const model = mapModels[`../../../../content/maps/${map.id}/map.glb`];
-  if (model) loadMapModel(scene, model);
   const rings: THREE.Mesh[] = [];
-  if (map.plate) buildPlate(scene, map, rings);
-  buildRamps(scene, map);
-  if (map.ground) buildGround(scene, map);
-  if (!map.arena) return { group: scene, bales: [] as THREE.Mesh[], rings };
+  let disposed = false;
+  async function load() {
+    if (model) {
+      try {
+        const { scene: root } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(model);
+        if (disposed) { release(root); return; }
+        root.traverse(o => {
+          if (HIDDEN.test(String(o.userData.name ?? o.name))) o.visible = false;
+          else if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
+        });
+        finishModel(root, map, surfaces);
+        scene.add(root);
+      } catch (error) { console.error('Could not load map', map.id, error); }
+    }
+    await surfaces.ready();
+  }
+  if (map.plate) buildPlate(scene, map, rings, surfaces);
+  if (map.ramps.length) buildRamps(scene, map, surfaces);
+  if (map.ground) buildGround(scene, map, surfaces);
+  const bales = map.arena ? buildBowl(scene, map, surfaces) : [];
+  dressVenue(scene, map);
+  return {
+    group: scene, bales, rings, ready: load(),
+    dispose() {
+      disposed = true;
+      release(scene);
+      surfaces.dispose();
+    },
+  };
+}
 
-  // Ground: grass outside, dirt bowl inside.
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x4f6b32, roughness: 1 }));
+function buildBowl(scene: THREE.Group, map: MapDef, surfaces: Surfaces) {
+  const { radiusX, radiusZ } = map.arena!;
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), surfaces.material('sparse_grass', 270));
   grass.rotation.x = -Math.PI / 2;
   grass.position.y = -0.02;
   grass.receiveShadow = true;
   scene.add(grass);
-
-  const { radiusX, radiusZ } = map.arena;
+  const rx = radiusX + .7, rz = radiusZ + .7;
   const dirt = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 96).scale(radiusX + 12, radiusZ + 12, 1),
-    new THREE.MeshStandardMaterial({ map: dirtTexture(), roughness: 0.95 }),
+    new THREE.CircleGeometry(1, 128).scale(rx, rz, 1),
+    surfaces.bowl(map, rx * 2, rz * 2),
   );
   dirt.rotation.x = -Math.PI / 2;
   dirt.receiveShadow = true;
   scene.add(dirt);
 
-  const mudMat = new THREE.MeshStandardMaterial({ color: 0x2e2216, roughness: 0.85, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2 });
-  for (const m of map.mud) {
-    const mud = new THREE.Mesh(new THREE.CircleGeometry(m.radius, 40), mudMat);
-    mud.rotation.x = -Math.PI / 2;
-    mud.position.set(m.position[0], 0.01, m.position[2]);
-    mud.receiveShadow = true;
-    scene.add(mud);
-  }
-
   // Walls and grandstands as instanced boxes.
   const boxes = arenaBoxes(map);
   const kinds = {
-    wall: new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.85 }),
-    stand: new THREE.MeshStandardMaterial({ color: 0x8a9098, roughness: 0.5, metalness: 0.6 }),
+    wall: surfaces.material('rough_concrete', 3.5, 1),
+    stand: surfaces.material('rough_concrete', 28, 2, 0x92959a),
   };
   for (const kind of ['wall', 'stand'] as const) {
     const list = boxes.filter((b) => b.kind === kind);
@@ -142,20 +118,7 @@ export function buildMapView(map: MapDef) {
     scene.add(mesh);
   }
 
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x555b63, metalness: 0.8, roughness: 0.4 });
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d0, emissiveIntensity: 2 });
-  for (const [x, , z] of map.lightPoles) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 22, 10), poleMat);
-    pole.position.set(x, 11, z);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(4, 1.6, 0.6), lampMat);
-    lamp.position.set(x, 22, z);
-    lamp.lookAt(0, 0, 0);
-    pole.castShadow = lamp.castShadow = true;
-    scene.add(pole, lamp);
-  }
-
-  const baleGeo = new THREE.CylinderGeometry(HAY_BALE.radius, HAY_BALE.radius, HAY_BALE.halfLength * 2, 24).rotateZ(Math.PI / 2);
-  const baleMat = new THREE.MeshStandardMaterial({ color: 0xd8b25a, roughness: 1 });
+  const { baleGeo, baleMat } = trackFixtures(scene, map, HAY_BALE);
   const bales = map.hayBales.map(() => {
     const m = new THREE.Mesh(baleGeo, baleMat);
     m.castShadow = m.receiveShadow = true;
@@ -163,15 +126,52 @@ export function buildMapView(map: MapDef) {
     return m;
   });
 
-  return { group: scene, bales, rings };
+  return bales;
 }
 
-function buildRamps(scene: THREE.Group, map: MapDef) {
-  const rampMat = new THREE.MeshStandardMaterial({ color: 0x9c7a52, roughness: 0.7, metalness: 0.15 });
+function buildRamps(scene: THREE.Group, map: MapDef, surfaces: Surfaces) {
+  const rampMat = surfaces.material('rough_concrete', 1, 1, 0xc1b5a4);
+  // Project the edge paint in ramp space. The concrete albedo breaks up worn
+  // paint, so the markings share the same lighting, texture detail and shadows.
+  rampMat.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec2 stripeUv; attribute float halfWidth; varying vec4 ramp;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        ramp = vec4(stripeUv,normal.y,halfWidth);`);
+    shader.fragmentShader = 'varying vec4 ramp;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #include <map_fragment>
+        float edge = ramp.w-abs(ramp.x);
+        float key = texture2D(map,vMapUv*1.81).r;
+        float coverage = smoothstep(.038,.205,key);
+        float lane = smoothstep(.93,1.,edge)* (1.-smoothstep(1.25,1.53,edge));
+        float warning = step(.5,fract((vMapUv.x-vMapUv.y)*3.6));
+        vec3 hazard = mix(vec3(.022,.023,.025),vec3(.94,.46,.04),warning);
+        if (ramp.z > .1) {
+          float dash = step(.5,fract(ramp.y*.91));
+          hazard = mix(vec3(.82,.077,.019),vec3(.82,.78,.66),dash);
+          diffuseColor.rgb *= 1.-lane*.35;
+          float lip = 1.-smoothstep(.10,.12,ramp.y);
+          coverage *= max(lip,1.-smoothstep(.30,.32,edge));
+        } else {
+          float beam = step(.91,fract(vMapUv.x*2.6));
+          diffuseColor.rgb *= .52+.38*beam;
+          coverage *= smoothstep(.38,.42,fract(vMapUv.y*.67));
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb,hazard,coverage*.89);
+      `);
+  }
   for (const r of map.ramps) {
     const p = rampPoints(r);
     const pts = Array.from({ length: p.length / 3 }, (_, i) => new THREE.Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
-    const mesh = new THREE.Mesh(new ConvexGeometry(pts), rampMat);
+    const geo = boxUVs(new ConvexGeometry(pts), 2.6);
+    const pos = geo.getAttribute('position');
+    // Local x is interpolated across each triangle before taking its absolute value.
+    const stripe = new THREE.BufferAttribute(new Float32Array(pos.count * 2),2);
+    for (let i=0; i<pos.count; i++) stripe.setXY(i, pos.getX(i), r.length/2-pos.getZ(i));
+    geo.setAttribute('stripeUv',stripe);
+    geo.setAttribute('halfWidth',new THREE.BufferAttribute(new Float32Array(pos.count).fill(r.width/2),1));
+    const mesh = new THREE.Mesh(geo, rampMat);
     mesh.position.set(...r.position);
     mesh.rotation.y = r.yaw;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -180,9 +180,9 @@ function buildRamps(scene: THREE.Group, map: MapDef) {
 }
 
 /** Flat open maps: a ground plane and the blockout boxes (houses, roads, loop, half-pipe) as one instanced mesh. */
-function buildGround(scene: THREE.Group, map: MapDef) {
+function buildGround(scene: THREE.Group, map: MapDef, surfaces: Surfaces) {
   const g = map.ground!;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(g.size, g.size), new THREE.MeshStandardMaterial({ color: g.color, roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(g.size, g.size), surfaces.openGround(map.id === 'suburbia', g.size));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -190,7 +190,7 @@ function buildGround(scene: THREE.Group, map: MapDef) {
   beyond.rotation.x = -Math.PI / 2;
   beyond.position.y = -0.05;
   scene.add(beyond);
-  const blocks = map.blocks.filter((b) => b.visible);
+  const blocks = finishBlocks(scene, map, surfaces);
   if (!blocks.length) return;
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ roughness: 0.85 }), blocks.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), color = new THREE.Color();
@@ -205,10 +205,10 @@ function buildGround(scene: THREE.Group, map: MapDef) {
 }
 
 /** The Plate: solid core, extruded rings (one mesh each so a crumble removes one), canyon walls and a long drop. */
-function buildPlate(group: THREE.Group, map: MapDef, rings: THREE.Mesh[]) {
+function buildPlate(group: THREE.Group, map: MapDef, rings: THREE.Mesh[], surfaces: Surfaces) {
   const p = map.plate!;
-  const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.35 });
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(p.coreRadius, p.coreRadius * 0.92, p.thickness, 96), mat(0xd9d4c7));
+  const mat = (c: number) => surfaces.material('rough_concrete', 1, 1, c);
+  const core = new THREE.Mesh(boxUVs(new THREE.CylinderGeometry(p.coreRadius, p.coreRadius * 0.92, p.thickness, 96), 3), mat(0xd9d4c7));
   core.position.y = -p.thickness / 2;
   core.castShadow = core.receiveShadow = true;
   group.add(core);
@@ -222,15 +222,23 @@ function buildPlate(group: THREE.Group, map: MapDef, rings: THREE.Mesh[]) {
     const shape = new THREE.Shape().absarc(0, 0, r1 - 0.06, 0, Math.PI * 2, false);
     shape.holes.push(new THREE.Path().absarc(0, 0, r0 + 0.06, 0, Math.PI * 2, true));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: p.thickness, bevelEnabled: false, curveSegments: 96 }).rotateX(Math.PI / 2);
-    const ring = new THREE.Mesh(geo, mat(i % 2 ? 0xc9c3b4 : 0xb5ae9d));
+    const ring = new THREE.Mesh(boxUVs(geo, 3), mat(i % 2 ? 0xc9c3b4 : 0xb5ae9d));
     ring.castShadow = ring.receiveShadow = true;
     group.add(ring);
     rings.push(ring);
   }
   // Canyon: two rock walls and a riverbed far below.
-  const rock = new THREE.MeshStandardMaterial({ color: 0x8a5a3c, roughness: 1 });
+  const rock = surfaces.material('rock_wall_15', 28, 7, 0xc99268);
   for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(80, 220, 900), rock);
+    const geo = new THREE.BoxGeometry(80, 220, 900, 3, 23, 90);
+    const pos = geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), z = pos.getZ(i);
+      pos.setX(i, pos.getX(i) + 12*Math.sin(z*.04) + 6*Math.sin(y*.27+z*.07) + 4*Math.cos(z*.37+y*.16));
+      pos.setY(i, y + 9*Math.sin(z*.057) + 3*Math.cos(z*.41));
+    }
+    geo.computeVertexNormals();
+    const wall = new THREE.Mesh(geo, rock);
     wall.position.set(side * 150, -60, 0);
     wall.receiveShadow = true;
     group.add(wall);

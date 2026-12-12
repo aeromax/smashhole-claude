@@ -37,7 +37,9 @@ if (password) void signIn(password);
 // ---- Viewport ----------------------------------------------------------------------------------------------------
 const canvas = $<HTMLCanvasElement>('#canvas');
 const renderer = createRenderer(canvas);
-const { scene } = createScene(renderer);
+const studio = createScene(renderer);
+const { scene } = studio;
+void studio.lightMap('studio');
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 2000);
 camera.position.set(6, 3.5, 7);
 const orbit = new OrbitControls(camera, canvas);

@@ -83,6 +83,8 @@ let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
+effects.setMap(map, world, R);
+const firstLight = arena.lightMap(map.id, mapView.group, mapView.ready);
 effects.warmUp(new THREE.Vector3(0, 1, 0)); // the waiting camera looks here, behind the loading screen
 let movers = new Movers(R, world, arena.scene, map);
 /** The server's latest whole prop state; applied when its map is the one loaded. */
@@ -109,11 +111,13 @@ function loadMap(id: string) {
   movers.dispose();
   mut.clearPuddles();
   props.dispose();
-  mapView.group.removeFromParent();
+  mapView.dispose();
   mapPhys = buildMapPhysics(R, world, map);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
+  effects.setMap(map, world, R);
+  void arena.lightMap(map.id, mapView.group, mapView.ready);
   movers = new Movers(R, world, arena.scene, map);
   props = buildProps();
   status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
@@ -326,7 +330,8 @@ async function join() {
   const rejoinCode = sessionStorage.getItem('rejoin');
   sessionStorage.removeItem('rejoin');
   let auto = !!rejoinCode && rejoinCode === roomCodeFromUrl() && !!localStorage.getItem('nickname');
-  let info = await fetchServerInfo();
+  const [config] = await Promise.all([fetchServerInfo(), firstLight]);
+  let info = config;
   if (!info && auto) { showLoading('Waiting for the server…'); await waitForServer({ graceMs: 0 }); info = await fetchServerInfo(); }
   if (!info) {
     await chooseMode(true);
@@ -849,8 +854,7 @@ renderer.setAnimationLoop((now) => {
   const target = out ? (living.length ? living[((spectateIndex % living.length) + living.length) % living.length]!.car! : killer ?? car) : car;
   if (target) {
     const focus = target.root;
-    arena.sun.target.position.copy(focus.position);
-    arena.sun.position.copy(focus.position).add(new THREE.Vector3(-60, 95, -70));
+    arena.follow(focus.position);
     cam.update(realDt, focus, target === car && !car.wrecked ? car.vehicle.speed : 0, input.lookBack, effects.shake, target.size);
   } else {
     orbit += realDt * 0.08; // waiting to join: slow orbit of the bowl

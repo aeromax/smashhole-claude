@@ -1,5 +1,7 @@
 # Smashhole rendering review
 
+This review describes the original fork. See the [implemented graphics pass](GRAPHICS-PASS.md) for the current renderer and test results.
+
 **Keep the browser client. Test Babylon.js against an improved Three.js scene before moving the game.** Start in Dead Mall. A car driving from sunlight into the garage should lose its sky reflection, pick up long streaks from nearby fixtures, and cast a convincing contact shadow. A collision on the upper deck should leave smoke and a mark on that deck. Those two shots test the biggest gaps in the current image.
 
 Reviewed the working game captured in `a95aeb0`, based on `1092c11`. The findings below come from source inspection, the installed packages and the two shipped map models. The engine ranking is an engineering recommendation. No comparative frame rates or visual results have been measured.

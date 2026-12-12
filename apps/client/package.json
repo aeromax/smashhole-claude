@@ -15,8 +15,7 @@
     "livekit-client": "2.26.1",
     "n8ao": "^2.1.0",
     "postprocessing": "^6.39.6",
-    "three": "^0.187.0",
-    "three.quarks": "^0.18.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

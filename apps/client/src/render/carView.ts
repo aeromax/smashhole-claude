@@ -1,3 +1,4 @@
+import { weatherPaint, plateDetail } from './finish.ts';
 import * as THREE from 'three';
 import type { CarDef } from '@smashhole/shared';
 import { damageConfig } from '@smashhole/shared';
@@ -42,6 +43,7 @@ let crackTex: THREE.Texture | undefined;
 export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation = def.paintColor, asset?: CarAsset) {
   const root = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color: paintColor, metalness: 0.55, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const dust = weatherPaint(paint);
   const plastic = new THREE.MeshStandardMaterial({ color: 0x1d1d1f, roughness: 0.7 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x1c2833, metalness: 0.2, roughness: 0.04, transparent: true, opacity: 0.82, clearcoat: 1 });
   const seg = damageConfig.deform.segmentSize;
@@ -73,6 +75,7 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
           : { color: 0x550000, emissive: 0xff1a00, emissiveIntensity: 1.6 })
         : p.type === 'bumper' ? plastic : paint;
     } else continue;
+    plateDetail(geo, material);
     geo.computeBoundingBox();
     const center = geo.boundingBox!.getCenter(new THREE.Vector3()), size = geo.boundingBox!.getSize(new THREE.Vector3());
     const mesh = new THREE.Mesh(geo, material);
@@ -89,7 +92,9 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
     }
     pivot.add(mesh);
     root.add(pivot);
-    parts.set(p.id, { def: p, pivot, mesh, rest: (geo.attributes.position!.array as Float32Array).slice(), center, size });
+    const rest = (geo.attributes.position!.array as Float32Array).slice();
+    if ([material].flat().includes(paint)) geo.setAttribute('restPosition', new THREE.BufferAttribute(rest, 3));
+    parts.set(p.id, { def: p, pivot, mesh, rest, center, size });
   }
 
   const tire = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.9 });
@@ -114,7 +119,7 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
     root.add(pivot);
     return { pivot, camber, spin };
   });
-  return { root, parts, wheels, paint };
+  return { root, parts, wheels, paint, dust };
 }
 
 export type CarView = ReturnType<typeof buildCarView>;

@@ -44,7 +44,7 @@ export class Car {
   private readonly curr = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private beepIn = 0;
   private time = 0;
-  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; glow: THREE.Vector3 };
+  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: (Emitter & { index: number })[]; glow: THREE.Vector3 };
 
   constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset; scale?: number; restitution?: number } = {}) {
     this.scale = opts.scale ?? 1;
@@ -82,11 +82,11 @@ export class Car {
     const fx = ctx.effects;
     const smoke = fx.emitter('smoke'), black = fx.emitter('blackSmoke'), fire = fx.emitter('fire');
     for (const e of [smoke, black, fire]) { e.emitter.position.copy(at); this.view.root.add(e.emitter); }
-    const tires = def.wheels.map((w, i) => ({ w, i })).filter(({ w }) => !w.steer).map(({ w }) => {
+    const tires = def.wheels.map((w, i) => ({ w, i })).filter(({ w }) => !w.steer).map(({ w, i }) => {
       const e = fx.emitter('tire');
       e.emitter.position.set(w.position[0], w.position[1] - 0.3, w.position[2]);
       this.view.root.add(e.emitter);
-      return e;
+      return Object.assign(e, { index: i });
     });
     this.fx = { smoke, black, fire, tires, glow: at.clone().setY(at.y + 0.6) };
     this.snapshot();
@@ -200,8 +200,11 @@ export class Car {
   private detach(pv: PartView) {
     const { R, world, debris } = this.ctx;
     const center = pv.center.clone();
-    const geo = pv.mesh.geometry.clone().translate(-center.x, -center.y, -center.z);
-    const mesh = new THREE.Mesh(geo, pv.mesh.material);
+    // Keep vertex positions in original car space for the chipped paint shader.
+    const panel = new THREE.Group();
+    const mesh = new THREE.Mesh(pv.mesh.geometry, pv.mesh.material);
+    mesh.position.copy(center).negate();
+    panel.add(mesh);
     mesh.castShadow = true;
     pv.pivot.visible = false;
     const at = this.localToWorld(center.toArray());
@@ -214,7 +217,7 @@ export class Car {
     );
     const { x: sx, y: sy, z: sz } = pv.size;
     world.createCollider(R.ColliderDesc.cuboid(sx / 2, Math.max(sy / 2, 0.03), sz / 2).setDensity(120).setFriction(0.6), body);
-    debris.add(body, mesh);
+    debris.add(body, panel);
     this.ctx.effects.sparks(at, new THREE.Vector3(0, 1, 0), 25);
   }
 
@@ -315,8 +318,28 @@ export class Car {
     const lv = v.body.linvel();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.curr.q);
     const slip = Math.abs(right.x * lv.x + right.y * lv.y + right.z * lv.z);
-    const smoking = !this.remote && v.wheelsOnGround >= 3 && !this.wrecked && (slip > 3.5 || (handbrake && Math.abs(v.speed) > 5));
-    for (const t of this.fx.tires) t.rate.value = smoking ? 25 + slip * 4 : 0;
+    const speed = Math.hypot(lv.x, lv.z);
+    const skid = slip > 3.5 || (handbrake && speed > 5);
+    const fx = this.ctx.effects;
+    for (const t of this.fx.tires) {
+      const i = t.index, w = this.def.wheels[i]!, pivot = this.view.wheels[i]!.pivot;
+      t.emitter.position.y = pivot.position.y - w.radius + .08;
+      t.rate.value = 0;
+      // Network ghosts have no simulated contact patch. Detached wheels, airborne
+      // cars and wheels riding on other vehicles must not leave tracks in mid-air.
+      const grounded = !this.remote && !this.wrecked && pivot.visible && speed > 2 && c.wheelIsInContact(i);
+      const point = grounded && (c.wheelGroundObject(i)?.parent()?.isFixed() ?? true) ? c.wheelContactPoint(i) : null;
+      const normal = point && c.wheelContactNormal(i);
+      const loose = point && fx.looseSurface && fx.looseAt(point.x, point.z);
+      if (!point || !normal || normal.y < .45 || (!loose && !skid)) {
+        fx.tracks?.stop(t);
+        continue;
+      }
+      if (loose) this.view.dust.value = Math.min(.94, this.view.dust.value + dt * (skid ? .052 : .00085 * speed));
+      t.rate.value = skid ? 25 + slip * 4 : Math.min(27, (speed - 2) * 1.45);
+      if (fx.allowTracks) fx.tracks.record(t, point, normal, right, this.scale * .138,
+        skid ? .63 : Math.min(.31, .16 + speed * .006), loose ? .009 : .029);
+    }
 
     if (this.fuse !== null) {
       this.fuse -= dt;
