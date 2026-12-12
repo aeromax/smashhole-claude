@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
 import { GROUND_CHUNK_BYTES, GROUND_MAX_CHUNKS, MSG, MUTATOR_IDS, groundConfig, maps, ONLINE, comedyConfig, decodeSnapshot, encodeSnapshot, modesConfig, serverConfig, type CarSnapshot, type GameEvent, type ResultsMsg, type Vec3 } from '@smashhole/shared';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
@@ -290,6 +290,37 @@ describe('mode arbitration over the wire', () => {
     expect(b.got.length).toBe(chunks.length);
     expect(aGot).toEqual([]);
     for (const r of [a, ...joiners]) await r.leave();
+  });
+
+  it('a joiner whose source never answers stops holding up the next joiner\'s ground', async () => {
+    const quiet = (r: Room) => { r.onMessage(MSG.impactLog, () => {}); r.onMessage(MSG.props, () => {}); };
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+    try {
+      const a = await new Client(url).create(serverConfig.roomName, {});
+      const asks: unknown[] = [];
+      a.onMessage(MSG.ground, (m: unknown) => { if (!(m instanceof Uint8Array)) asks.push(m); });
+      quiet(a);
+      await until(() => a.state.players?.size === 1);
+      const joiner = async () => {
+        const r = await new Client(url).joinById(a.roomId, {}), got: Uint8Array[] = [];
+        r.onMessage(MSG.ground, (m: Uint8Array) => got.push(m));
+        quiet(r);
+        return { r, got };
+      };
+      const b = await joiner();
+      await until(() => asks.length === 1); // a never answers b
+      skew = 5000;
+      const c = await joiner();
+      await until(() => asks.length === 2);
+      const one = new Uint8Array(14), v = new DataView(one.buffer);
+      v.setUint16(0, 0, true); v.setUint16(2, 1, true);
+      a.sendBytes(MSG.ground, one);
+      await until(() => c.got.length === 1, 2000);
+      expect(b.got).toEqual([]);
+      for (const r of [a, b.r, c.r]) await r.leave();
+    } finally { clock.mockRestore(); }
   });
 
   it('starting Sumo moves the room to The Plate, and the lobby comes back to The Pit', async () => {

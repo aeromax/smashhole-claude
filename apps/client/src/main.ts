@@ -174,6 +174,9 @@ let room: Room | undefined;
 let me = 'local';
 let car: Car | undefined;
 let husks: Car[] = [];
+/** Every live car, refilled each frame for the ground pass. */
+const groundCars: (Car | undefined)[] = [];
+let lastPhase = '';
 interface Remote { id: string; buffer: SnapshotBuffer; car?: Car; pending: ImpactEvent[] }
 const remotes = new Map<string, Remote>();
 let offlineRespawn = -1;
@@ -292,7 +295,6 @@ function onGameEvent(e: GameEvent) {
   else if (e.type === 'swap') ui.banner('EVERYBODY SWITCH!', 2000);
   else if (e.type === 'fare') { if (e.by === me) { ui.money(e.amount, 1); ui.banner('Fare delivered!', 1800); } }
   else if (e.type === 'roundStart') {
-    ground.reset();
     ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
   }
   else if (e.type === 'roundEnd') {
@@ -757,6 +759,8 @@ renderer.setAnimationLoop((now) => {
 
   // The room's map first (cars spawn on it), then Sumo's rings, then server-driven respawns.
   if (st && st.mapId && st.mapId !== map.id) loadMap(st.mapId);
+  // New round: flat ground for the countdown, so the rebuild isn't in the GO frame and old ruts don't show meanwhile.
+  if (st && st.phase !== lastPhase) { if (st.phase === 'countdown') ground.reset(); lastPhase = st.phase; }
   if (map.plate) {
     const want = st?.mode === 'sumo' && st.phase === 'playing' ? st.ringsLeft : map.plate.rings;
     if (want > ringsStanding) loadMap(map.id); // new round: rings back
@@ -852,10 +856,14 @@ renderer.setAnimationLoop((now) => {
   if (steps) physicsMs = (performance.now() - t0) / steps;
   // Ground: remote cars carve from their interpolated poses, every car can land hard, then due tiles rebuild.
   for (const r of remotes.values()) if (r.car) ground.remote(r.car, realDt);
-  const allCars = [car, ...[...bots.values(), ...remotes.values()].map((o) => o.car)];
-  for (const c of allCars) if (c) ground.landing(c);
+  groundCars.length = 0;
+  groundCars.push(car);
+  for (const o of bots.values()) groundCars.push(o.car);
+  for (const o of remotes.values()) groundCars.push(o.car);
+  for (const c of groundCars) if (c) ground.landing(c);
   ground.flush(now / 1000);
-  for (const c of [...allCars, ...husks]) if (c) ground.fx(c);
+  for (const c of groundCars) if (c) ground.fx(c);
+  for (const h of husks) ground.fx(h);
 
   if (car) carDuties(car, duty, room, mine?.slot ?? 0, input.brake, st, realDt);
   for (const b of bots.values()) if (b.car) carDuties(b.car, b.duty, b.room, st?.players.get(b.id)?.slot ?? 0, b.input.brake, st, realDt);

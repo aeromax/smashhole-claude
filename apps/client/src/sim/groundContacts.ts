@@ -68,7 +68,7 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: CarContact
 
 /** Contacts for a remote car, rebuilt from its interpolated pose. */
 export class RemoteContacts {
-  private readonly def: CarDef;
+  readonly def: CarDef;
   constructor(def: CarDef) { this.def = def; }
 
   sample(pose: Pose, dt: number, out: CarContact[]): void {

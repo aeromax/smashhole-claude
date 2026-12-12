@@ -90,7 +90,7 @@ export class GroundRuntime {
 
   /** A car this page simulates. In the fixed step, after its vehicle.step and before world.step. */
   own(c: Car, dt: number) {
-    ownContacts(c.vehicle, c.def, dt, this.contacts);
+    ownContacts(c.vehicle, c.simDef, dt, this.contacts);
     this.apply(c, c.vehicle);
   }
 
@@ -98,7 +98,7 @@ export class GroundRuntime {
   remote(c: Car, dt: number) {
     if (!c.remotePose) return;
     let rc = this.remoteContacts.get(c);
-    if (!rc) this.remoteContacts.set(c, (rc = new RemoteContacts(c.def)));
+    if (!rc || rc.def !== c.simDef) this.remoteContacts.set(c, (rc = new RemoteContacts(c.simDef)));
     rc.sample(c.remotePose, dt, this.contacts);
     this.apply(c);
   }
@@ -114,7 +114,7 @@ export class GroundRuntime {
     if (prev === undefined) return;
     const drop = landingCrater(prev, vy, this.touching.get(c) ?? 0);
     // landingCrater gives m/s; craterSize is tuned in impulse units, so scale by the car's mass.
-    if (drop !== null) this.crater(c.root.position.x, c.root.position.z, drop * c.def.mass);
+    if (drop !== null) this.crater(c.root.position.x, c.root.position.z, drop * c.simDef.mass);
   }
 
   /**
@@ -144,7 +144,7 @@ export class GroundRuntime {
 
   private apply(c: Car, feel?: GroundFeel) {
     let s = this.slips.get(c);
-    if (!s) this.slips.set(c, (s = new Array<number>(c.def.wheels.length).fill(0)));
+    if (!s) this.slips.set(c, (s = new Array<number>(c.simDef.wheels.length).fill(0)));
     carve(this.grid, this.contacts, this.dirty, s, feel);
     this.touching.set(c, this.contacts.length);
   }

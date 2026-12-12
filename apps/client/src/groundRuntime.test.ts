@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { cars, groundConfig, maps, MapDefSchema, physicsConfig, type ImpactEvent } from '@smashhole/shared';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { applyCrater, createGrid, heightAt } from './sim/ground.ts';
-import type { CarContact } from './sim/groundContacts.ts';
+import { RemoteContacts, type CarContact } from './sim/groundContacts.ts';
+import { scaleCarDef } from './sim/scale.ts';
 import type { Car } from './car.ts';
 import { carve, GroundRuntime, type GroundFeel } from './groundRuntime.ts';
 
@@ -77,7 +78,7 @@ describe('GroundRuntime', () => {
 
   // Just the parts of a Car that impact() and landing() read: a remote car parked at (-8, 0, -8).
   const fakeCar = (vy = 0) => ({
-    life: 2, scale: 1, remote: true, def: cars['placeholder-sedan'], root: { position: new THREE.Vector3(-8, 0, -8) },
+    life: 2, scale: 1, remote: true, def: cars['placeholder-sedan'], simDef: cars['placeholder-sedan'], root: { position: new THREE.Vector3(-8, 0, -8) },
     remotePose: {
       pos: [-8, 0.5, -8], rot: [0, 0, 0, 1], vel: [0, vy, 0], steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [], stale: false,
       suspension: cars['placeholder-sedan'].wheels.map((w) => ({ ...cars['placeholder-sedan'].suspension, ...w.suspension }).restLength - 0.05),
@@ -99,6 +100,35 @@ describe('GroundRuntime', () => {
     for (let iz = 0; iz <= g.nz; iz++) for (let ix = 0; ix <= g.nx; ix++) {
       if (Math.hypot(g.x0 + ix * g.cell + 8, g.z0 + iz * g.cell + 6) > reach) expect(g.height[iz * (g.nx + 1) + ix]).toBe(0);
     }
+  });
+
+  it('a Tiny Cars car touches, loads and tracks like its scaled physics car', () => {
+    const { ground } = setup();
+    const sedan = cars['placeholder-sedan'], tiny = scaleCarDef(sedan, 0.4);
+    const rest = (i: number) => ({ ...tiny.suspension, ...tiny.wheels[i]!.suspension }).restLength;
+    const car = (compression: number) => {
+      const c = fakeCar();
+      Object.assign(c, { scale: 0.4, simDef: tiny });
+      Object.assign(c.remotePose!, { pos: [-8, 0.2, -8], suspension: tiny.wheels.map((_, i) => rest(i) - compression) });
+      return c;
+    };
+    const grounded = car(0.02), want: CarContact[] = [];
+    new RemoteContacts(tiny).sample(grounded.remotePose!, 1 / 60, want);
+    ground.remote(grounded, 1 / 60);
+    expect(want.length).toBe(tiny.wheels.length);
+    expect(ground['contacts']).toEqual(want);
+    ground.remote(car(0), 1 / 60); // hanging at its (scaled) rest length: airborne
+    expect(ground['contacts']).toEqual([]);
+  });
+
+  it('puts a slab under the terrain, below the deepest hole, so loose bodies cannot fall through the tiles forever', () => {
+    const { world } = setup();
+    world.step();
+    const hit = world.castRay(new R.Ray({ x: -8, y: -0.4, z: -8 }, { x: 0, y: -1, z: 0 }), 5, true);
+    expect(hit).not.toBeNull();
+    const top = -0.4 - hit!.timeOfImpact;
+    expect(top).toBeLessThan(-0.35);
+    expect(top).toBeGreaterThan(-1);
   });
 
   it('ignores landings without a grid and non-finite remote speeds', () => {

@@ -96,8 +96,8 @@ export function buildMapView(map: MapDef) {
   if (map.ground) buildGround(scene, map);
   if (!map.arena) return { group: scene, bales: [] as THREE.Mesh[], rings };
 
-  // Ground: grass outside, dirt bowl inside.
-  // With a deformable terrain the flat planes get a rectangular hole so the ground tiles show through.
+  // Ground: grass outside and a dirt disc inside; with deformable terrain, the grass gets a rectangular hole and the
+  // ground tiles show through it instead of the disc.
   const t = map.terrain;
   const hole = (shape: THREE.Shape) => {
     if (!t) return;

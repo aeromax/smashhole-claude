@@ -96,14 +96,14 @@ export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
     if (au <= hl && av <= hw) {
       const s = def(g, i);
       if (s.maxDepth <= 0) continue;
-      const h = g.height[i]!;
+      const h = g.height[i]!, wear = g.disturbed[i]!;
       // Settling alone stops at settleDepth; rolling and spin go on down to maxDepth.
       const settle = Math.max(0, Math.min(s.softness * cfg.settlePerSecond * c.dt, h + cfg.settleDepth));
-      const d = Math.max(0, Math.min(s.softness * rate + settle, h + s.maxDepth));
-      g.height[i]! -= d;
-      removed += d;
-      if (disturb > 0) g.disturbed[i] = Math.min(255, g.disturbed[i]! + disturb);
-      if (d > 0 || disturb > 0) touch(g, ix, iz, dirty); // a settled, parked wheel stops rebuilding its tile
+      g.height[i] = h - Math.max(0, Math.min(s.softness * rate + settle, h + s.maxDepth));
+      removed += h - g.height[i]!; // what Float32 kept: at max depth a rounding-sized cut can vanish
+      g.disturbed[i] = Math.min(255, wear + disturb);
+      // Only real changes rebuild the tile: a parked wheel, or one in a hole that is already full depth and fully churned, doesn't.
+      if (g.height[i] !== h || g.disturbed[i] !== wear) touch(g, ix, iz, dirty);
     } else if (au <= hl && av <= hw + g.cell) sides.push(ix, iz);
     else if (av <= hw && au <= hl + g.cell && (c.slipLong > 0 ? u < 0 : u > 0)) back.push(ix, iz);
   }

@@ -18,8 +18,8 @@ export interface GameCtx { R: Rapier; world: RAPIER.World; scene: THREE.Scene; e
 
 const v3 = (a: Vec3) => new THREE.Vector3(a[0], a[1], a[2]);
 const tmp = new THREE.Vector3();
+const wheelAt = new THREE.Vector3();
 
-/** A player car: Rapier vehicle + part-based view + damage state + its effects. */
 const SPRAY_SLIP = 0.3;
 const BURNOUT_SMOKE = 12;
 /** Dirt spray particles/sec: none on concrete or below the slip threshold, then rising with |slip|. */
@@ -28,12 +28,15 @@ export function sprayRate(slip: number, surface: Surface): number {
   return surface === 'concrete' || s < SPRAY_SLIP ? 0 : 20 * Math.min(s, 3);
 }
 
+/** A player car: Rapier vehicle + part-based view + damage state + its effects. */
 export class Car {
   readonly vehicle: Vehicle;
   readonly view: CarView;
   readonly id: string;
   readonly states = new Map<string, PartState>();
   readonly def: CarDef;
+  /** `def` at `scale`: what the physics car (and so the ground under it) actually runs on. */
+  readonly simDef: CarDef;
   readonly life: number;
   readonly remote: boolean;
   /** Length relative to a 4.6 m car, for the camera. */
@@ -69,7 +72,8 @@ export class Car {
     this.id = opts.id ?? 'local';
     this.life = opts.life ?? 0;
     this.remote = opts.remote ?? false;
-    this.vehicle = new Vehicle(ctx.R, ctx.world, scaleCarDef(def, this.scale), physicsConfig, spawn);
+    this.simDef = scaleCarDef(def, this.scale);
+    this.vehicle = new Vehicle(ctx.R, ctx.world, this.simDef, physicsConfig, spawn);
     // Remote cars are kinematic here: they push us, we can't push them (their owner decides).
     if (this.remote) this.vehicle.body.setBodyType(ctx.R.RigidBodyType.KinematicPositionBased, true);
     const body = this.vehicle.body;
@@ -380,10 +384,10 @@ export class Car {
 
   /** Dirt spray and burnout smoke per driven wheel. `slips` is indexed by wheel index (0 where no contact); null grid = all concrete. */
   updateGroundFx(grid: Grid | null, slips: readonly number[]) {
-    const p = new THREE.Vector3();
+    const p = wheelAt;
     this.drivenIdx.forEach((wi, k) => {
       const slip = slips[wi] ?? 0;
-      const w = this.def.wheels[wi]!;
+      const w = this.simDef.wheels[wi]!;
       p.set(w.position[0], w.position[1], w.position[2]).applyQuaternion(this.curr.q).add(this.curr.p);
       const surface: Surface = grid ? surfaceAt(grid, p.x, p.z) : 'concrete';
       const dirt = this.fx.dirt[k]!;

@@ -84,6 +84,15 @@ describe('ground grid', () => {
     expect(Math.max(...g.height)).toBeLessThanOrEqual(0.15 * groundConfig.rimMaxFactor + 1e-6);
   });
 
+  it('a wheel on fully dug, fully churned ground marks no tile dirty', () => {
+    const g = fresh();
+    for (let i = 0; i < 1000; i++) applyWheel(g, wheel({ slipLong: 1 }), new Set());
+    g.disturbed.fill(255);
+    const dirty = new Set<number>();
+    applyWheel(g, wheel({ slipLong: 1 }), dirty);
+    expect(dirty.size).toBe(0);
+  });
+
   it('marks both tiles when a contact straddles a tile edge', () => {
     const g = createGrid(map({ terrain: { center: [0, 0], size: [32, 16] } }))!;
     expect(g.tilesX).toBe(2);

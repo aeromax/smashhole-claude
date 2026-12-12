@@ -56,6 +56,12 @@ type Budget = { second: number; count: Record<string, number> };
 const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.botToken]: 8, [MSG.hitClaim]: 20,
   [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30, [MSG.stat]: 2, [MSG.fx]: 12, [MSG.ground]: GROUND_MAX_CHUNKS + 4 }; // ground: one snapshot's chunks in a burst
 
+/** Joiners stop applying ground snapshotWaitSeconds after joining: drop the ones at the head of `q` past that (plus 1 s slack). */
+function dropStaleWaiters(q: { at: number }[], now: number) {
+  const cutoff = now - (groundConfig.snapshotWaitSeconds + 1) * 1000;
+  while (q.length && q[0]!.at < cutoff) q.shift();
+}
+
 export class MatchRoom extends Room<{ state: MatchState }> {
   maxClients = serverConfig.maxPlayers;
   state = new MatchState();
@@ -85,8 +91,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
   private rouletteIn = 0;
   /** What each player picked in the garage, while Car Roulette has swapped them. */
   private readonly picks = new Map<string, string>();
-  /** Late joiners each source still owes its ground to, oldest first, with the payload bytes relayed so far. */
-  private readonly groundWaiting = new Map<string, { to: string; bytes: number }[]>();
+  /** Late joiners each source still owes its ground to, oldest first, with the payload bytes relayed so far and when asked (ms). */
+  private readonly groundWaiting = new Map<string, { to: string; bytes: number; at: number }[]>();
   private readonly ctx: ModeContext = {
     state: this.state,
     emit: (e) => this.emit(e),
@@ -130,17 +136,23 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     });
 
     // A source's ground, chunk by chunk, for the oldest joiner waiting on it. Relayed as it comes, never stored. A
-    // snapshot over snapshotMaxBytes or GROUND_MAX_CHUNKS loses its joiner, who keeps fresh ground.
+    // snapshot over snapshotMaxBytes or GROUND_MAX_CHUNKS loses its joiner, who keeps fresh ground; so does one whose
+    // final chunk is rate-limited, or who has waited past the time it would still apply the snapshot.
     this.onMessageBytes(MSG.ground, (client, bytes: Uint8Array) => {
-      const q = this.groundWaiting.get(client.sessionId), w = q?.[0];
-      if (!this.allow(client, MSG.ground) || !w) return;
+      const allowed = this.allow(client, MSG.ground);
+      const q = this.groundWaiting.get(client.sessionId);
+      if (!q) return;
+      dropStaleWaiters(q, Date.now());
+      const w = q[0];
+      if (!w) return;
       const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       const ok = bytes.byteLength > GROUND_CHUNK_HEADER && bytes.byteLength <= GROUND_CHUNK_BYTES;
       const index = ok ? v.getUint16(0, true) : 0, count = ok ? v.getUint16(2, true) : 0;
+      if (!allowed) { if (ok && index === count - 1) q.shift(); return; }
       w.bytes += bytes.byteLength - GROUND_CHUNK_HEADER;
-      if (!ok || index >= count || count > GROUND_MAX_CHUNKS || w.bytes > groundConfig.snapshotMaxBytes) { q!.shift(); return; }
+      if (!ok || index >= count || count > GROUND_MAX_CHUNKS || w.bytes > groundConfig.snapshotMaxBytes) { q.shift(); return; }
       this.clients.find((c) => c.sessionId === w.to)?.sendBytes(MSG.ground, bytes);
-      if (index === count - 1) q!.shift();
+      if (index === count - 1) q.shift();
     });
 
     this.onMessage(MSG.impact, (client, raw: unknown) => {
@@ -337,7 +349,8 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     if (!source) return;
     source.send(MSG.ground, { for: joiner });
     const q = this.groundWaiting.get(source.sessionId) ?? [];
-    q.push({ to: joiner, bytes: 0 });
+    dropStaleWaiters(q, Date.now());
+    q.push({ to: joiner, bytes: 0, at: Date.now() });
     this.groundWaiting.set(source.sessionId, q);
   }
 

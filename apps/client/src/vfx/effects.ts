@@ -38,6 +38,8 @@ interface Ring { mesh: THREE.Mesh; t: number; life: number; size: number }
 
 export interface Emitter { emitter: THREE.Object3D; rate: ConstantValue; system: ParticleSystem; /** Set the particle tint (hex string). */ tint: (hex: string) => void }
 
+const tintColor = new THREE.Color();
+
 export class Effects {
   readonly batch = new BatchedRenderer();
   shake = 0;
@@ -172,7 +174,7 @@ export class Effects {
     system.addBehavior(grow(p.g[0], p.g[1]));
     system.addBehavior(new ColorOverLife(new Gradient([[p.from, 0], [p.to, 1]], [[p.color[3], 0], [0, 1]])));
     this.batch.addSystem(system);
-    const tint = (hex: string) => { const c = new THREE.Color(hex); startColor.color.set(c.r, c.g, c.b, 1); };
+    const tint = (hex: string) => { const c = tintColor.set(hex); startColor.color.set(c.r, c.g, c.b, 1); };
     return { emitter: system.emitter, rate, system, tint };
   }
 

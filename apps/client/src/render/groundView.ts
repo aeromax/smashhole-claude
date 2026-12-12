@@ -26,9 +26,11 @@ export class GroundView {
         index.push(a, d, b, b, d, e); // counter-clockwise seen from above (+Z grows with row)
       }
       geo.setIndex(index);
+      // Fixed bounds, set once: heights stay within a metre of 0, so the flat tile's half-diagonal plus 1 m covers every rut and rim.
+      const hx = (cols * grid.cell) / 2, hz = (rows * grid.cell) / 2;
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(grid.x0 + tx * tc * grid.cell + hx, 0, grid.z0 + tz * tc * grid.cell + hz), Math.hypot(hx, hz) + 1);
       const mesh = new THREE.Mesh(geo, this.material);
       mesh.receiveShadow = true;
-      mesh.frustumCulled = false; // heights change; bounds are cheap to skip
       this.tiles.push(mesh);
       this.group.add(mesh);
     }
