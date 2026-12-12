@@ -127,6 +127,10 @@ describe('own and remote slip agree', () => {
       wheelSpin: [0, 0, 0, 0], suspension: [0, 1, 2, 3].map((i) => v.controller.wheelSuspensionLength(i) ?? 0), stale: false,
     }, dt, remote);
     expect(own).toHaveLength(4);
-    own.forEach((c, i) => expect(Math.abs(c.slipLong - remote[i]!.slipLong)).toBeLessThan(0.05));
+    own.forEach((c, i) => {
+      expect(Math.abs(c.slipLong - remote[i]!.slipLong)).toBeLessThan(0.05);
+      expect(Math.abs(c.load - remote[i]!.load)).toBeLessThanOrEqual(remote[i]!.load * 0.01);
+    });
+    expect(own.some((c) => c.load > 0)).toBe(true);
   });
 });

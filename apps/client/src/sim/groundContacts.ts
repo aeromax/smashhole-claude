@@ -27,6 +27,12 @@ export function driveSlip(throttle: number, brake: number, forwardSpeed: number,
   return (drive - Math.sign(forwardSpeed) * brake * def.brakeForce) / grip;
 }
 
+/** Newtons on a wheel from its suspension length: compression x stiffness x an equal share of the mass. Same for own and remote cars. */
+export function wheelLoad(def: CarDef, i: number, suspensionLength: number): number {
+  const s = { ...def.suspension, ...def.wheels[i]!.suspension };
+  return Math.max(0, (s.restLength - suspensionLength) * s.stiffness * (def.mass / def.wheels.length));
+}
+
 /** Contacts for the local car's grounded wheels. Needs the controller updated this step (call after v.step). */
 export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelContact[]): void {
   out.length = 0;
@@ -38,7 +44,7 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelConta
     if (!c.wheelIsInContact(i) || !p || v.lostWheels.has(i)) return;
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
-    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load: Math.max(0, c.wheelSuspensionForce(i) ?? 0), slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
+    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load: wheelLoad(def, i, c.wheelSuspensionLength(i) ?? 0), slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
   });
 }
 
@@ -54,11 +60,9 @@ export class RemoteContacts {
     const q = { x: pose.rot[0], y: pose.rot[1], z: pose.rot[2], w: pose.rot[3] };
     const f = rotate(q, [0, 0, 1]);
     const yaw = Math.atan2(f[0], f[2]);
-    const share = def.mass / def.wheels.length;
     def.wheels.forEach((w, i) => {
-      const s = { ...def.suspension, ...w.suspension };
-      const susp = pose.suspension[i] ?? s.restLength;
-      const load = Math.max(0, (s.restLength - susp) * s.stiffness * share);
+      const susp = pose.suspension[i] ?? { ...def.suspension, ...w.suspension }.restLength;
+      const load = wheelLoad(def, i, susp);
       const m = rotate(q, [w.position[0], w.position[1] - susp, w.position[2]]);
       const heading = yaw + (w.steer ? pose.steer : 0);
       const fwd = pose.vel[0] * Math.sin(heading) + pose.vel[2] * Math.cos(heading);
