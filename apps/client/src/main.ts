@@ -40,7 +40,7 @@ import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 import { GroundRuntime } from './groundRuntime.ts';
 import { chunkGround, groundInbox, packGround } from './net/groundSync.ts';
-import { bounceImpulse, closingSpeed, hitSpeed, pairNormal, recentMax, touchingPair, towardSelf, type V3 } from './net/remoteHit.ts';
+import { approachSpeeds, bounceImpulse, pairNormal, remoteCredit, touchingPair, towardSelf, type Approach, type V3 } from './net/remoteHit.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -599,9 +599,10 @@ function step(input: FrameInput) {
     }
     pt.copy(contactPoint(c1, c2, car));
     dir.copy(fdir);
+    let credit: string | null = null; // a remote is the attacker only if it brought the hit itself
     if (remote?.car) {
-      car.lastAttacker = remote.id;
-      impulse = shove(car, remote, impulse, now, remote.id, c1, c2);
+      ({ impulse, credit } = shove(car, remote, impulse, now, remote.id, c1, c2));
+      if (credit) car.lastAttacker = credit;
       // Attacker's side of a hit: flag steals, bomb passes, infections. The server decides who it counts for.
       const st = state();
       if (room && st?.phase === 'playing' && CLAIM_MODES.has(st.mode) && impulse >= claimImpulse && now > (claimCooldown.get(remote.id) ?? 0)) {
@@ -610,7 +611,7 @@ function step(input: FrameInput) {
       }
     }
     if (impulse >= D.minImpulse) {
-      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote?.id ?? botByChassis(other)?.id ?? null };
+      if (!best || impulse > best.impulse) best = { impulse, point: pt.clone(), dir: dir.clone(), attacker: remote ? credit : botByChassis(other)?.id ?? null };
     } else if (impulse >= D.scrape.minImpulse && Math.abs(car.vehicle.speed) > D.scrape.minSpeed) {
       scrape = Math.max(scrape, Math.min(1, impulse / D.minImpulse) + 0.15);
       if (sparkCooldown <= 0) { effects.sparks(pt, new THREE.Vector3(0, 1, 0).add(dir.clone().multiplyScalar(-0.5)), 8); sparkCooldown = 0.06; }
@@ -638,7 +639,7 @@ function step(input: FrameInput) {
       if ((p.x - rp.x) ** 2 + (p.y - rp.y) ** 2 + (p.z - rp.z) ** 2 > NEAR * NEAR) continue;
       const pair = touchingPair(world, c.vehicle.body, rc.vehicle.body);
       const n = towardSelf(pair && pairNormal(world, pair[0], pair[1]), p, rp, nNear);
-      if (rammingSpeed(c, r, prefix + r.id, n, now, true) > 1 && pair) onContact(pair[0], pair[1], 0, n);
+      if (rammingSpeed(c, r, prefix + r.id, n, now).own > 1 && pair) onContact(pair[0], pair[1], 0, n);
     }
   }
   // Smashed through a wall or fence: keep most of the speed instead of stopping dead.
@@ -693,20 +694,22 @@ function contactPoint(c1: Parameters<typeof world.contactPair>[0], c2: Parameter
 
 /**
  * Collision boost: remote cars are kinematic here, so give `self` the shove their mass and closing speed deserve, and
- * return the impulse to count. `key` rate-limits it per pair of cars; c1/c2 are the colliders in contact.
+ * return the impulse to count and who it is credited to (the remote, or null if it didn't bring the hit itself). `key`
+ * rate-limits it per pair of cars; c1/c2 are the colliders in contact.
  */
 function shove(self: Car, remote: Remote, impulse: number, now: number, key: string, c1: RAPIER.Collider, c2: RAPIER.Collider) {
   const n = towardSelf(pairNormal(world, c1, c2), self.vehicle.body.translation(), remote.car!.vehicle.body.translation(), nHit);
   // Relative speed gates; the push and the impulse counted use what the remote itself brought. Driving into a parked
   // one is no hit from it: only the real contact impulse counts, and the contact has already stopped us.
-  const own = rammingSpeed(self, remote, key, n, now, true);
-  if (now <= (boostCooldown.get(key) ?? 0) || own <= 1) return impulse;
+  const { own } = rammingSpeed(self, remote, key, n, now);
+  const credit = remoteCredit(own, remote.id);
+  if (now <= (boostCooldown.get(key) ?? 0) || own <= 1) return { impulse, credit };
   const k = netConfig.remoteHitBoost * own * remote.car!.def.mass * scalesFor(remote.id)[0], h = Math.hypot(n.x, n.z) || 1;
   self.vehicle.body.applyImpulse({ x: (n.x / h) * k, y: k * 0.15, z: (n.z / h) * k }, true);
   boostCooldown.set(key, now + 300);
   // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
   // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
-  return Math.max(impulse, bounceImpulse(own, remote.car!.def.mass * scalesFor(remote.id)[0], self.vehicle.body.mass()));
+  return { impulse: Math.max(impulse, bounceImpulse(own, remote.car!.def.mass * scalesFor(remote.id)[0], self.vehicle.body.mass())), credit };
 }
 
 /** Remote-to-local-car pairs further apart than this (m, centre to centre) can't be touching. */
@@ -721,17 +724,13 @@ const NO_VEL = [0, 0, 0] as const;
 const nNear: V3 = { x: 0, y: 0, z: 0 }, nHit: V3 = { x: 0, y: 0, z: 0 };
 /** Our car and the bots' (with their shove-key prefixes), refilled each step for the near-contact pass. */
 const localCars: [Car | undefined, string][] = [];
-/** Per pair of cars (shove's key, `#own` for the remote's share): the fastest recent closing speeds along the normal, and when (ms). */
-const approach = new Map<string, { speed: number; at: number }>();
+/** Per pair of cars (shove's key): the fastest-closing recent approach sample (see approachSpeeds). */
+const approach = new Map<string, Approach>();
 
-/**
- * How fast a remote is coming at `self` along `n` (unit, remote to self), m/s, the fastest over the last APPROACH_MS:
- * relative speed, or with `own` the share of it the remote itself brought (hitSpeed).
- */
-function rammingSpeed(self: Car, remote: Remote, key: string, n: V3, now: number, own = false) {
-  const pose = remote.car!.remotePose, v = pose?.vel ?? NO_VEL, stale = !pose || pose.stale;
-  const rel = recentMax(approach, key, closingSpeed(v, stale, self.vehicle.body.linvel(), n), now, APPROACH_MS);
-  return own ? recentMax(approach, `${key}#own`, hitSpeed(rel, v, stale, n), now, APPROACH_MS) : rel;
+/** How fast a remote is coming at `self` along `n` (unit, remote to self), m/s: relative (gate) and its own share (counted). */
+function rammingSpeed(self: Car, remote: Remote, key: string, n: V3, now: number) {
+  const pose = remote.car!.remotePose;
+  return approachSpeeds(approach, key, pose?.vel ?? NO_VEL, !pose || pose.stale, self.vehicle.body.linvel(), n, now, APPROACH_MS);
 }
 
 /** A bot's side of one contact: keep the step's biggest hit, with whoever caused it (a remote, us, or another bot). */
@@ -740,9 +739,10 @@ function botContact(bot: Bot, c1: Parameters<typeof world.contactPair>[0], c2: P
   if (!c || c.wrecked || !(c.isChassis(c1) || c.isChassis(c2))) return;
   const other = c.isChassis(c1) ? c2 : c1;
   const remote = remoteByChassis(other);
-  const impulse = remote?.car ? shove(c, remote, force, now, `${bot.id}>${remote.id}`, c1, c2) : force;
+  const hit = remote?.car ? shove(c, remote, force, now, `${bot.id}>${remote.id}`, c1, c2) : null;
+  const impulse = hit ? hit.impulse : force;
   if (impulse < D.minImpulse || (bot.best && bot.best.impulse >= impulse)) return;
-  const attacker = remote?.id ?? (car?.isChassis(other) ? me : botByChassis(other)?.id) ?? null;
+  const attacker = hit ? hit.credit : (car?.isChassis(other) ? me : botByChassis(other)?.id) ?? null;
   bot.best = { impulse, point: contactPoint(c1, c2, c), dir: new THREE.Vector3().copy(fdir), attacker };
 }
 

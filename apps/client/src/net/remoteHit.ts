@@ -32,24 +32,37 @@ export function closingSpeed(vRemote: readonly number[], stale: boolean, vSelf: 
   return (r.x - vSelf.x) * n.x + (r.y - vSelf.y) * n.y + (r.z - vSelf.z) * n.z;
 }
 
-/**
- * The fastest of the speeds tracked under `key` over the last `windowMs` (now included). Remote closing speeds go
- * through this: the newest snapshot can already show the stop after the owner's side of a crash while the interpolated
- * pose (up to a snapshot interval behind it) is still arriving. Feed it every step for the pair to keep it current.
- */
-export function recentMax(seen: Map<string, { speed: number; at: number }>, key: string, speed: number, now: number, windowMs: number): number {
-  const a = seen.get(key);
-  if (!a || speed >= a.speed || now - a.at > windowMs) seen.set(key, { speed, at: now });
-  return seen.get(key)!.speed;
+/** A held approach sample: the remote's velocity (zero if stale), ours, the closing speed then, and when (ms). */
+export type Approach = { vr: V3; vs: V3; speed: number; at: number };
+
+const rel = (a: Approach, n: V3) => (a.vr.x - a.vs.x) * n.x + (a.vr.y - a.vs.y) * n.y + (a.vr.z - a.vs.z) * n.z;
+/** Relative speed (gate) and the remote's own share, max(0, vr . n) capped at it (counted; 0 at 1 m/s or under). */
+function speeds(a: Approach, n: V3) {
+  const r = rel(a, n);
+  return { rel: r, own: r > 1 ? Math.min(r, Math.max(0, a.vr.x * n.x + a.vr.y * n.y + a.vr.z * n.z)) : 0 };
 }
 
 /**
- * The closing speed a remote's hit counts with: its own share of the approach, max(0, vRemote . n), capped at the
- * relative speed `rel`, which only gates (nothing at 1 m/s or under). Driving into a parked remote is no hit from it.
+ * How fast a remote is coming at us along `n` (unit, remote to us), m/s: `rel`, the relative speed that gates a hit,
+ * and `own`, the share the remote itself brought, which is what the hit counts with (driving into a parked remote: 0).
+ *
+ * The newest snapshot can already show the stop after the owner's side of a crash while the interpolated pose (up to a
+ * snapshot interval behind it) is still arriving, so the velocities of the fastest-closing sample of the last
+ * `windowMs` are held under `key` and projected on the current normal: a ram that already stopped still counts, while
+ * an overtaking car whose normal at the touch is sideways does not. Feed it every step for the pair to keep it current.
  */
-export function hitSpeed(rel: number, vRemote: readonly number[], stale: boolean, n: V3): number {
-  return rel > 1 ? Math.min(rel, Math.max(0, closingSpeed(vRemote, stale, ZERO, n))) : 0;
+export function approachSpeeds(seen: Map<string, Approach>, key: string, vRemote: readonly number[], stale: boolean, vSelf: V3, n: V3, now: number, windowMs: number): { rel: number; own: number } {
+  const vr = stale ? ZERO : { x: vRemote[0] ?? 0, y: vRemote[1] ?? 0, z: vRemote[2] ?? 0 };
+  const cur: Approach = { vr, vs: { x: vSelf.x, y: vSelf.y, z: vSelf.z }, speed: 0, at: now };
+  cur.speed = rel(cur, n);
+  const held = seen.get(key);
+  if (!held || cur.speed >= held.speed || now - held.at > windowMs) { seen.set(key, cur); return speeds(cur, n); }
+  const h = speeds(held, n), c = speeds(cur, n);
+  return h.rel >= c.rel ? h : c;
 }
+
+/** Who a contact with a remote is credited to: the remote only if its own share of the approach counts (over 1 m/s). */
+export const remoteCredit = (own: number, id: string): string | null => (own > 1 ? id : null);
 
 /** The impulse of a head-on bounce between masses `ma` and `mb` closing at `speed`. */
 export const bounceImpulse = (speed: number, ma: number, mb: number) => (2 * speed * ma * mb) / (ma + mb);
