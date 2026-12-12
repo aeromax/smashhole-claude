@@ -8,7 +8,7 @@ import { buildMapView, createScene, createRenderer, ringChunks } from './render/
 import { CarCamera } from './camera.ts';
 import { pollInput, type FrameInput } from './input.ts';
 import { GameAudio } from './audio.ts';
-import { buildMapPhysics, createWorld, initRapier } from './sim/world.ts';
+import { buildMapPhysics, createWorld, initRapier, type RAPIER } from './sim/world.ts';
 import { hazardAt, yawQuat } from './sim/layout.ts';
 import { ModeView } from './vfx/modeView.ts';
 import { NO_INPUT, rotate, type DriveInput } from './sim/vehicle.ts';
@@ -40,6 +40,7 @@ import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
 import { GroundRuntime } from './groundRuntime.ts';
 import { chunkGround, groundInbox, packGround } from './net/groundSync.ts';
+import { recentMax, touchingPair } from './net/remoteHit.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -585,21 +586,19 @@ function step(input: FrameInput) {
 
   let best: Hit | null = null;
   scrape *= 0.85;
-  queue.drainContactForceEvents((e) => {
-    const c1 = world.getCollider(e.collider1()), c2 = world.getCollider(e.collider2());
-    if (!c1 || !c2) return;
-    for (const bot of bots.values()) botContact(bot, c1, c2, e.totalForceMagnitude() * dt, e.maxForceDirection(), now);
+  const onContact = (c1: RAPIER.Collider, c2: RAPIER.Collider, force: number, fdir: { x: number; y: number; z: number }) => {
+    for (const bot of bots.values()) botContact(bot, c1, c2, force, fdir, now);
     if (!car || !(car.isChassis(c1) || car.isChassis(c2))) return;
     const other = car.isChassis(c1) ? c2 : c1;
     const remote = remoteByChassis(other);
-    let impulse = e.totalForceMagnitude() * dt;
+    let impulse = force;
     const prop = props.propOf(other);
     if (prop && before) {
       const heading = new THREE.Vector3(before.x, 0, before.z);
-      if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(e.maxForceDirection()))) brokeThrough = true;
+      if (props.touch(prop, impulse, heading.lengthSq() > 1 ? heading.normalize() : new THREE.Vector3().copy(fdir))) brokeThrough = true;
     }
     pt.copy(contactPoint(c1, c2, car));
-    dir.copy(e.maxForceDirection());
+    dir.copy(fdir);
     if (remote?.car) {
       car.lastAttacker = remote.id;
       impulse = shove(car, remote, impulse, now, remote.id);
@@ -616,7 +615,22 @@ function step(input: FrameInput) {
       scrape = Math.max(scrape, Math.min(1, impulse / D.minImpulse) + 0.15);
       if (sparkCooldown <= 0) { effects.sparks(pt, new THREE.Vector3(0, 1, 0).add(dir.clone().multiplyScalar(-0.5)), 8); sparkCooldown = 0.06; }
     }
+  };
+  queue.drainContactForceEvents((e) => {
+    const c1 = world.getCollider(e.collider1()), c2 = world.getCollider(e.collider2());
+    if (c1 && c2) onContact(c1, c2, e.totalForceMagnitude() * dt, e.maxForceDirection());
   });
+  // A remote that stopped against us in its own world comes to rest here inside Rapier's prediction distance, usually
+  // without overlapping, so no contact force (and no event) fires and the ram is lost. If it was closing on us just now,
+  // count the touch as a contact: shove() gives it the impulse its closing speed deserves (a repeat is on cooldown).
+  for (const r of remotes.values()) {
+    if (!r.car) continue;
+    for (const [c, key] of [[car, r.id], ...[...bots.values()].map((o) => [o.car, `${o.id}>${r.id}`] as const)] as const) {
+      const cl = c && !c.wrecked ? closing(c, r, key, now) : null;
+      const pair = cl && cl.speed > 1 ? touchingPair(world, c!.vehicle.body, r.car.vehicle.body) : null;
+      if (pair) onContact(pair[0], pair[1], 0, cl!.away);
+    }
+  }
   // Smashed through a wall or fence: keep most of the speed instead of stopping dead.
   if (brokeThrough && car && before) car.vehicle.body.setLinvel({ x: before.x * propsConfig.breakSpeedKeep, y: before.y, z: before.z * propsConfig.breakSpeedKeep }, true);
   const b = best as Hit | null;
@@ -672,17 +686,25 @@ function contactPoint(c1: Parameters<typeof world.contactPair>[0], c2: Parameter
  * return the impulse to count. `key` rate-limits it per pair of cars.
  */
 function shove(self: Car, remote: Remote, impulse: number, now: number, key: string) {
-  const rv = remote.car!.remotePose?.vel ?? [0, 0, 0];
-  const away = new THREE.Vector3().copy(self.vehicle.body.translation()).sub(remote.car!.vehicle.body.translation()).setY(0).normalize();
-  const closing = rv[0] * away.x + rv[2] * away.z;
-  if (now <= (boostCooldown.get(key) ?? 0) || closing <= 1) return impulse;
-  const k = netConfig.remoteHitBoost * closing * remote.car!.def.mass * scalesFor(remote.id)[0];
+  const { speed: closingSpeed, away } = closing(self, remote, key, now);
+  if (now <= (boostCooldown.get(key) ?? 0) || closingSpeed <= 1) return impulse;
+  const k = netConfig.remoteHitBoost * closingSpeed * remote.car!.def.mass * scalesFor(remote.id)[0];
   self.vehicle.body.applyImpulse({ x: away.x * k, y: k * 0.15, z: away.z * k }, true);
   boostCooldown.set(key, now + 300);
   // Rapier's contact force against a kinematic body depends on how the overlap lands in a step, so a hard ram can
   // read as a tap. Count the first contact as at least the impulse of a bounce between the two masses.
   const mr = remote.car!.def.mass * scalesFor(remote.id)[0], ml = self.vehicle.body.mass();
-  return Math.max(impulse, 2 * closing * (mr * ml) / (mr + ml));
+  return Math.max(impulse, 2 * closingSpeed * (mr * ml) / (mr + ml));
+}
+
+/** Per pair of cars (shove's key): the fastest a remote's snapshots had it closing in, and when (performance.now ms). */
+const approach = new Map<string, { speed: number; at: number }>();
+
+/** How fast a remote car is closing on `self` (m/s; the fastest over the last interpDelayMs), and the direction from it to `self`. */
+function closing(self: Car, remote: Remote, key: string, now: number) {
+  const v = remote.car!.remotePose?.vel ?? [0, 0, 0];
+  const away = new THREE.Vector3().copy(self.vehicle.body.translation()).sub(remote.car!.vehicle.body.translation()).setY(0).normalize();
+  return { speed: recentMax(approach, key, v[0] * away.x + v[2] * away.z, now, netConfig.interpDelayMs), away };
 }
 
 /** A bot's side of one contact: keep the step's biggest hit, with whoever caused it (a remote, us, or another bot). */
