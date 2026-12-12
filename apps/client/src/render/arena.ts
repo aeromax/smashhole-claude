@@ -96,24 +96,38 @@ export function buildMapView(map: MapDef) {
   if (map.ground) buildGround(scene, map);
   if (!map.arena) return { group: scene, bales: [] as THREE.Mesh[], rings };
 
-  // Ground: grass outside, dirt bowl inside.
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x4f6b32, roughness: 1 }));
+  // Ground: grass outside and a dirt disc inside; with deformable terrain, the grass gets a rectangular hole and the
+  // ground tiles show through it instead of the disc.
+  const t = map.terrain;
+  const hole = (shape: THREE.Shape) => {
+    if (!t) return;
+    // Planes are rotated -pi/2 about X, so shape y maps to world -z.
+    const [x0, x1, y0, y1] = [t.center[0] - t.size[0] / 2, t.center[0] + t.size[0] / 2, -t.center[1] - t.size[1] / 2, -t.center[1] + t.size[1] / 2];
+    shape.holes.push(new THREE.Path().moveTo(x0, y0).lineTo(x0, y1).lineTo(x1, y1).lineTo(x1, y0).closePath());
+  };
+  const grassShape = new THREE.Shape().moveTo(-600, -600).lineTo(600, -600).lineTo(600, 600).lineTo(-600, 600).closePath();
+  hole(grassShape);
+  const grass = new THREE.Mesh(t ? new THREE.ShapeGeometry(grassShape) : new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x4f6b32, roughness: 1 }));
   grass.rotation.x = -Math.PI / 2;
   grass.position.y = -0.02;
   grass.receiveShadow = true;
   scene.add(grass);
 
   const { radiusX, radiusZ } = map.arena;
-  const dirt = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 96).scale(radiusX + 12, radiusZ + 12, 1),
-    new THREE.MeshStandardMaterial({ map: dirtTexture(), roughness: 0.95 }),
-  );
-  dirt.rotation.x = -Math.PI / 2;
-  dirt.receiveShadow = true;
-  scene.add(dirt);
+  // With terrain the ground tiles replace the dirt disc: no rectangle covering the walls fits inside it.
+  if (!t) {
+    const dirt = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 96).scale(radiusX + 12, radiusZ + 12, 1),
+      new THREE.MeshStandardMaterial({ map: dirtTexture(), roughness: 0.95 }),
+    );
+    dirt.rotation.x = -Math.PI / 2;
+    dirt.receiveShadow = true;
+    scene.add(dirt);
+  }
 
   const mudMat = new THREE.MeshStandardMaterial({ color: 0x2e2216, roughness: 0.85, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const m of map.mud) {
+    if (t && Math.abs(m.position[0] - t.center[0]) <= t.size[0] / 2 && Math.abs(m.position[2] - t.center[1]) <= t.size[1] / 2) continue;
     const mud = new THREE.Mesh(new THREE.CircleGeometry(m.radius, 40), mudMat);
     mud.rotation.x = -Math.PI / 2;
     mud.position.set(m.position[0], 0.01, m.position[2]);

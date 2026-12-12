@@ -13,6 +13,50 @@ async function load(id: string): Promise<Model> {
 }
 const tags = (m: Model) => livePieces(m).map((p) => m.pieces[p]!.tag).filter(Boolean).sort();
 
+const materials = new Map<string, THREE.Material>();
+function box(mat: string, size: [number, number, number], at: [number, number, number]) {
+  if (!materials.has(mat)) materials.set(mat, new THREE.MeshStandardMaterial({ name: mat }));
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), materials.get(mat));
+  mesh.position.set(...at);
+  return mesh;
+}
+/** A node as GLTFLoader gives it: with several materials it is a group, and only the group carries the node's name. */
+function node(name: string, ...meshes: THREE.Mesh[]): THREE.Object3D {
+  if (meshes.length === 1) return Object.assign(meshes[0]!, { name });
+  const group = new THREE.Group();
+  group.name = name;
+  group.add(...meshes.map((m, i) => Object.assign(m, { name: `Cube_${i}` })));
+  return group;
+}
+/** A car modelled with the game's part names: a mirror on a door, a badge in a "Rim" material, a two-triangle spoiler. */
+function namedCar(...extra: THREE.Object3D[]) {
+  const spoiler = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.2).rotateX(-Math.PI / 2), box('Trim', [1, 1, 1], [0, 0, 0]).material);
+  spoiler.position.set(0, 1.2, -1.9);
+  const wheels = ([['wheel_FL', 0.8, 1.4], ['wheel_FR', -0.8, 1.4], ['wheel_RL', 0.8, -1.4], ['wheel_RR', -0.8, -1.4]] as const)
+    .map(([name, x, z]) => node(name, box('Tire', [0.25, 0.66, 0.66], [x, 0.33, z]), box('Rim', [0.27, 0.4, 0.4], [x, 0.33, z])));
+  return new THREE.Group().add(
+    node('body', box('Headlight', [1.6, 0.2, 3], [0, 0.4, 0]), box('Body_Paint', [1.6, 0.5, 3], [0, 0.8, 0])),
+    node('hood', box('Body_Paint', [1.5, 0.05, 1], [0, 1.1, 1.4])),
+    node('trunk', box('Body_Paint', [1.5, 0.05, 0.8], [0, 1.1, -1.5])),
+    node('door_FL', box('Body_Paint', [0.05, 0.6, 0.9], [0.85, 0.7, 0.4]), box('Trim', [0.1, 0.1, 0.2], [0.9, 1, 0.9])),
+    node('door_RL', box('Body_Paint', [0.05, 0.6, 0.9], [0.85, 0.7, -0.6])),
+    node('bumper_F', box('Body_Paint', [1.7, 0.3, 0.2], [0, 0.5, 2.2]), box('Rim', [0.08, 0.08, 0.02], [0, 0.6, 2.31])),
+    node('light_FL', box('Headlight', [0.3, 0.1, 0.05], [0.6, 0.8, 2.25]), box('Trim', [0.1, 0.1, 0.05], [0.35, 0.8, 2.25])),
+    node('spoiler', spoiler),
+    ...wheels, ...extra,
+  );
+}
+/** The import exactly as dropping a file into Car Prep does it. */
+function upload(root: THREE.Object3D) {
+  const m = importScene(root);
+  autoOrient(m, 4.6);
+  autoSplit(m);
+  autoTag(m);
+  return m;
+}
+const allTags = (m: Model) => livePieces(m).map((p) => m.pieces[p]!.tag).sort();
+const NAMED = ['', 'bumper_F', 'door_FL', 'door_RL', 'hood', 'light_FL', 'spoiler', 'trunk', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
+
 describe('Car Prep pipeline', () => {
   it('derives the engine and gearing from horsepower, redline, gears and top speed', () => {
     const spec = { hp: 300, redlineRpm: 7000, gearCount: 6, shiftTime: 0.2, topSpeedKph: 250 };
@@ -45,6 +89,29 @@ describe('Car Prep pipeline', () => {
     const head = m.materials.findIndex((x) => x.name === 'Headlight');
     const t = m.triMat.indexOf(head);
     expect(m.pos[m.index[t * 3]! * 3 + 2]!).toBeGreaterThan(2);
+  });
+
+  it('keeps a model that already names its parts: one piece per node, tagged with its name', () => {
+    const m = upload(namedCar());
+    expect(allTags(m)).toEqual(NAMED);
+    autoTag(m); // pressing Auto-tag again changes nothing
+    expect(allTags(m)).toEqual(NAMED);
+  });
+
+  it('still guesses the nodes a partly named model leaves unnamed, without taking a name already used', () => {
+    const m = upload(namedCar(
+      node('Object_1', box('Window_Glass', [1.4, 0.4, 0.05], [0, 1.3, 0.8])),
+      node('Object_2', box('Window_Glass', [1.4, 0.4, 0.05], [0, 1.3, -1])),
+      node('Door_handle', box('Trim', [0.05, 0.05, 0.2], [0.9, 0.9, 0.1])),
+    ));
+    expect(allTags(m)).toEqual([...NAMED, 'door_FL2', 'glass_front', 'glass_rear'].sort());
+  });
+
+  it('does not treat a lone "body" group in a download as part names', () => {
+    const body = new THREE.Group();
+    body.name = 'body';
+    body.add(Object.assign(box('Mat1', [1.4, 0.4, 0.05], [0, 1.3, 0.8]), { name: 'windscreen' }), box('Mat2', [1.6, 0.5, 4], [0, 0.6, 0]));
+    expect(tags(upload(new THREE.Group().add(body))).some((t) => t.startsWith('glass'))).toBe(true);
   });
 
   it('splits by material and island, then tags panels, glass, lights, bumpers and four wheels', async () => {

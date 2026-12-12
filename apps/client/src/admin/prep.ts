@@ -5,7 +5,8 @@ import { CarDefSchema, type CarDef } from '@smashhole/shared';
 // car space (x left, y up, z forward, metres); every triangle belongs to exactly one piece, and a piece's tag is the
 // part it becomes. Splitting, painting and merging only ever reassign triangles to pieces.
 
-export interface Piece { name: string; tag: string }
+/** `fixed`: the model named this part itself, so auto-tagging leaves it alone. */
+export interface Piece { name: string; tag: string; fixed?: boolean }
 export interface Model {
   pos: Float32Array; nrm: Float32Array; uv: Float32Array;
   index: Uint32Array;
@@ -16,12 +17,24 @@ export interface Model {
 }
 export const triCount = (m: Model) => m.index.length / 3;
 
+/** Node names that already say which part they are (numbered duplicates included). */
+const PART_NODE = /^(hood|trunk|spoiler|bumper_[FR]|(door|fender|light|wheel)_[FR][LR]|glass_(front|rear|left|right))\d*$/;
+/** In a model that names its parts, these are bodywork, not something to guess at. */
+const BODY_NODE = /^(body(_(front|rear|left|right))?|roof|interior)\d*$/;
+/** The tag a node name spells out ('' = bodywork), or undefined to leave the node to auto-split and guessing. */
+function givenTag(nodeNames: string[]) {
+  const named = nodeNames.some((n) => PART_NODE.test(n)); // "body" alone, as many downloads have, means nothing
+  return nodeNames.map((n) => (!named ? undefined : PART_NODE.test(n) ? n : BODY_NODE.test(n) ? '' : undefined));
+}
+
 /** Bake every mesh of a loaded scene into one model (one piece per mesh node to start). */
 export function importScene(root: THREE.Object3D): Model {
   root.updateMatrixWorld(true);
   const pos: number[] = [], nrm: number[] = [], uv: number[] = [], index: number[] = [], triMat: number[] = [], triNode: number[] = [];
   const materials: THREE.Material[] = [], nodeNames: string[] = [];
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let named = false;
+  root.traverse((o) => { named ||= PART_NODE.test(o.name); });
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || !o.geometry.getAttribute('position')) return;
     const g = o.geometry as THREE.BufferGeometry;
@@ -33,7 +46,10 @@ export function importScene(root: THREE.Object3D): Model {
       if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nrm.push(v.x, v.y, v.z); } else nrm.push(0, 0, 0);
       uv.push(U ? U.getX(i) : 0, U ? U.getY(i) : 0);
     }
-    const node = nodeNames.push(o.name || o.parent?.name || `mesh${nodeNames.length}`) - 1;
+    // With named parts, a mesh takes its part node's name: a multi-material node's meshes are called something else.
+    let part: THREE.Object3D | null = named ? o : null;
+    while (part && !PART_NODE.test(part.name) && !BODY_NODE.test(part.name)) part = part.parent;
+    const node = nodeNames.push(part?.name || o.name || o.parent?.name || `mesh${nodeNames.length}`) - 1;
     const mats = [o.material].flat() as THREE.Material[];
     const matIds = mats.map((m) => { const k = materials.indexOf(m); return k >= 0 ? k : materials.push(m) - 1; });
     const idx = g.index ? Array.from(g.index.array) : Array.from({ length: P.count }, (_, i) => i);
@@ -141,6 +157,7 @@ function find(p: Int32Array, a: number) { while (p[a] !== a) { p[a] = p[p[a]!]!;
 /**
  * Auto-split: node hierarchy, then material groups, then disconnected islands. Islands smaller than `minTris`
  * fold into the nearest bigger piece so a model with a thousand bolts doesn't give a thousand pieces.
+ * A node the model already names as a part stays one piece, whatever it is made of.
  */
 export function autoSplit(m: Model, maxPieces = 120) {
   const n = triCount(m);
@@ -155,15 +172,18 @@ export function autoSplit(m: Model, maxPieces = 120) {
     for (let k = 1; k < 3; k++) { const b = find(parent, weld[m.index[t * 3 + k]!]!); if (a !== b) parent[b] = a; }
   }
   const key = new Map<string, number>();
-  const pieceOf = new Int32Array(n), counts: number[] = [], names: string[] = [];
+  const given = givenTag(m.nodeNames);
+  const pieceOf = new Int32Array(n), counts: number[] = [], names: string[] = [], tags: (string | undefined)[] = [];
   for (let t = 0; t < n; t++) {
-    const k = `${group(t)}:${find(parent, weld[m.index[t * 3]!]!)}`;
+    const node = m.nodeNames[m.triNode[t]!]!, tag = given[m.triNode[t]!];
+    const k = tag === undefined ? `${group(t)}:${find(parent, weld[m.index[t * 3]!]!)}` : node;
     let p = key.get(k);
     if (p === undefined) {
       key.set(k, p = counts.length);
       counts.push(0);
+      tags.push(tag);
       const mat = m.materials[m.triMat[t]!]!.name || `material${m.triMat[t]}`;
-      names.push(`${m.nodeNames[m.triNode[t]!]} · ${mat}`);
+      names.push(tag === undefined ? `${node} · ${mat}` : node);
     }
     pieceOf[t] = p;
     counts[p]!++;
@@ -171,7 +191,7 @@ export function autoSplit(m: Model, maxPieces = 120) {
   // Keep the big islands; fold the rest into the nearest kept piece.
   const minTris = Math.max(12, n * 0.001);
   const order = counts.map((c, i) => i).sort((a, b) => counts[b]! - counts[a]!);
-  const kept = new Set(order.filter((i, rank) => counts[i]! >= minTris && rank < maxPieces));
+  const kept = new Set(order.filter((i, rank) => tags[i] !== undefined || (counts[i]! >= minTris && rank < maxPieces)));
   if (!kept.size) kept.add(order[0]!);
   const tris: number[][] = counts.map(() => []);
   for (let t = 0; t < n; t++) tris[pieceOf[t]!]!.push(t);
@@ -179,15 +199,18 @@ export function autoSplit(m: Model, maxPieces = 120) {
   const centers = boxes.map((b) => b.getCenter(new THREE.Vector3()));
   const remap = new Int32Array(counts.length);
   const keptList = [...kept];
+  const loose = keptList.filter((i) => tags[i] === undefined);
+  const into = loose.length ? loose : keptList; // stray bolts don't join a named door if there's anywhere else
   for (let i = 0; i < counts.length; i++) {
     if (kept.has(i)) { remap[i] = i; continue; }
-    let best = keptList[0]!, bd = Infinity;
-    for (const j of keptList) { const d = boxes[j]!.distanceToPoint(centers[i]!); if (d < bd) { bd = d; best = j; } }
+    let best = into[0]!, bd = Infinity;
+    for (const j of into) { const d = boxes[j]!.distanceToPoint(centers[i]!); if (d < bd) { bd = d; best = j; } }
     remap[i] = best;
   }
   const dense = new Map(keptList.map((p, i) => [p, i]));
   const seen = new Map<string, number>();
   m.pieces = keptList.map((p) => {
+    if (tags[p] !== undefined) return { name: names[p]!, tag: tags[p]!, fixed: true };
     const c = (seen.get(names[p]!) ?? 0) + 1;
     seen.set(names[p]!, c);
     return { name: c > 1 ? `${names[p]} ${c}` : names[p]!, tag: '' };
@@ -288,7 +311,7 @@ function guessType(m: Model, p: number, tris: number[], car: THREE.Box3): TagTyp
 
 /** Tag ids from type + where the piece sits: door_FL, light_RR, glass_left2, bumper_F... (+x is the car's left). */
 function nameTags(m: Model, typed: { p: number; type: TagType; c: THREE.Vector3; s: THREE.Vector3 }[]) {
-  const used = new Set<string>();
+  const used = new Set(livePieces(m).filter((p) => m.pieces[p]!.fixed).map((p) => m.pieces[p]!.tag));
   const uniq = (id: string) => { let k = 1, out = id; while (used.has(out)) out = `${id}${++k}`; used.add(out); return out; };
   const side = (x: number) => (x > 0 ? 'L' : 'R');
   const glass = typed.filter((t) => t.type === 'glass');
@@ -314,6 +337,7 @@ export function autoTag(m: Model) {
   const car = bounds(m);
   const typed: Parameters<typeof nameTags>[1] = [];
   for (const p of livePieces(m)) {
+    if (m.pieces[p]!.fixed) continue;
     const tris = trisOf(m, p);
     const type = typeOf(m.pieces[p]!.tag) || guessType(m, p, tris, car);
     if (!type) continue;

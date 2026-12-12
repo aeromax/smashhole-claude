@@ -19,6 +19,7 @@ export const MSG = {
   propBreak: 'pb',    // client -> server: I broke/set off this prop; server -> all: it broke (first report wins)
   stat: 'stat',       // client -> server: stats only the driver can see (airtime, flips, parts lost, fire, horns, reverse)
   fx: 'fx',           // client -> server -> others: horn, rocket flame, oil puddle (cosmetic, relayed with the sender's id)
+  ground: 'gr',       // ground snapshot (join) and crater/rut sync; rate-limited
   results: 'results', // server -> all: awards, Repair Bills and the best wreck, once when the match ends
   botToken: 'bt',     // host -> server (empty) -> host: a one-time token to join a bot with
 } as const;
@@ -151,6 +152,10 @@ export interface CarSnapshot {
 
 const FLOATS = 2 + 1 + 3 + 4 + 3 + 3 + 4 + 8;
 export const SNAPSHOT_BYTES = 4 + FLOATS * 4;
+
+/** A late joiner's ground goes in chunks under the transport's 4 KB message cap: u16 index, u16 count (LE), then payload. */
+export const GROUND_CHUNK_BYTES = 3500;
+export const GROUND_CHUNK_HEADER = 4;
 
 export function encodeSnapshot(s: CarSnapshot): Uint8Array {
   const buf = new ArrayBuffer(SNAPSHOT_BYTES);

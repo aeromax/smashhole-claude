@@ -5,7 +5,7 @@ import { NO_INPUT, Vehicle, rotate, type DriveInput } from './vehicle.ts';
 import { autoShift, torqueAt } from './drivetrain.ts';
 
 const car = cars['placeholder-sedan'];
-const map = maps['the-pit']!;
+const map = { ...maps['the-pit']!, terrain: undefined }; // flat static floor: the vehicle without deformable ground
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
@@ -127,5 +127,10 @@ describe('vehicle', () => {
     expect(v.wheelsOnGround).toBe(4);
     run(2.5);
     expect(v.reset()).toBe(false); // 5 s cooldown
+  });
+
+  it('sunk drag slows a car in mud', () => {
+    const speedAfter = (sunk: number) => { const { v, run } = setup([-20, 1, -36], 0); v.sunkDepth = sunk; v.sunkSurface = 'mud'; run(1); run(3, full()); return v.speed; };
+    expect(speedAfter(0.35)).toBeLessThan(speedAfter(0) * 0.9);
   });
 });

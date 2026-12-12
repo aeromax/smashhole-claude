@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { damageConfig as D, physicsConfig, type CarDef, type ImpactEvent, type Vec3 } from '@smashhole/shared';
+import { damageConfig as D, groundConfig, physicsConfig, type CarDef, type ImpactEvent, type Surface, type Vec3 } from '@smashhole/shared';
 import { bodyWrecked, damagePart, deform, enginePower, engineVisual, type DamageEvent, type PartState } from '@smashhole/damage';
 import { Vehicle } from './sim/vehicle.ts';
 import { scaleCarDef } from './sim/scale.ts';
+import { surfaceAt, type Grid } from './sim/ground.ts';
 import type { Rapier } from './sim/world.ts';
 import { buildCarView, crackGlass, type CarView, type PartView } from './render/carView.ts';
 import type { Effects, Emitter } from './vfx/effects.ts';
@@ -17,6 +18,15 @@ export interface GameCtx { R: Rapier; world: RAPIER.World; scene: THREE.Scene; e
 
 const v3 = (a: Vec3) => new THREE.Vector3(a[0], a[1], a[2]);
 const tmp = new THREE.Vector3();
+const wheelAt = new THREE.Vector3();
+
+const SPRAY_SLIP = 0.3;
+const BURNOUT_SMOKE = 12;
+/** Dirt spray particles/sec: none on concrete or below the slip threshold, then rising with |slip|. */
+export function sprayRate(slip: number, surface: Surface): number {
+  const s = Math.abs(slip);
+  return surface === 'concrete' || s < SPRAY_SLIP ? 0 : 20 * Math.min(s, 3);
+}
 
 /** A player car: Rapier vehicle + part-based view + damage state + its effects. */
 export class Car {
@@ -25,6 +35,8 @@ export class Car {
   readonly id: string;
   readonly states = new Map<string, PartState>();
   readonly def: CarDef;
+  /** `def` at `scale`: what the physics car (and so the ground under it) actually runs on. */
+  readonly simDef: CarDef;
   readonly life: number;
   readonly remote: boolean;
   /** Length relative to a 4.6 m car, for the camera. */
@@ -48,7 +60,10 @@ export class Car {
   private readonly curr = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   private beepIn = 0;
   private time = 0;
-  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; light: THREE.PointLight };
+  private readonly drivenIdx: number[];
+  private sideSmoke = 0;
+  private readonly burnout: number[];
+  private readonly fx: { smoke: Emitter; black: Emitter; fire: Emitter; tires: Emitter[]; dirt: Emitter[]; light: THREE.PointLight };
 
   constructor(ctx: GameCtx, def: CarDef, spawn: { position: Vec3; yaw: number }, opts: { id?: string; life?: number; remote?: boolean; color?: string; asset?: CarAsset; scale?: number; restitution?: number } = {}) {
     this.scale = opts.scale ?? 1;
@@ -57,7 +72,8 @@ export class Car {
     this.id = opts.id ?? 'local';
     this.life = opts.life ?? 0;
     this.remote = opts.remote ?? false;
-    this.vehicle = new Vehicle(ctx.R, ctx.world, scaleCarDef(def, this.scale), physicsConfig, spawn);
+    this.simDef = scaleCarDef(def, this.scale);
+    this.vehicle = new Vehicle(ctx.R, ctx.world, this.simDef, physicsConfig, spawn);
     // Remote cars are kinematic here: they push us, we can't push them (their owner decides).
     if (this.remote) this.vehicle.body.setBodyType(ctx.R.RigidBodyType.KinematicPositionBased, true);
     const body = this.vehicle.body;
@@ -89,13 +105,18 @@ export class Car {
     const light = new THREE.PointLight(0xff7a20, 0, 12, 2);
     light.position.copy(at).setY(at.y + 0.6);
     this.view.root.add(light);
-    const tires = def.wheels.map((w, i) => ({ w, i })).filter(({ w }) => !w.steer).map(({ w }) => {
-      const e = fx.emitter('tire');
+    const driven = def.wheels.map((w, i) => ({ w, i })).filter(({ w }) => !w.steer);
+    const mount = (kind: 'tire' | 'dirt') => driven.map(({ w }) => {
+      const e = fx.emitter(kind);
       e.emitter.position.set(w.position[0], w.position[1] - 0.3, w.position[2]);
+      if (kind === 'dirt') e.emitter.rotation.x = -Math.PI * 0.75; // cone up and backwards (front is +z)
       this.view.root.add(e.emitter);
       return e;
     });
-    this.fx = { smoke, black, fire, tires, light };
+    const tires = mount('tire'), dirt = mount('dirt');
+    this.drivenIdx = driven.map(({ i }) => i);
+    this.burnout = tires.map(() => 0);
+    this.fx = { smoke, black, fire, tires, dirt, light };
     this.snapshot();
     this.prev.p.copy(this.curr.p); this.prev.q.copy(this.curr.q);
   }
@@ -340,7 +361,8 @@ export class Car {
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.curr.q);
     const slip = Math.abs(right.x * lv.x + right.y * lv.y + right.z * lv.z);
     const smoking = !this.remote && v.wheelsOnGround >= 3 && !this.wrecked && (slip > 3.5 || (handbrake && Math.abs(v.speed) > 5));
-    for (const t of this.fx.tires) t.rate.value = smoking ? 25 + slip * 4 : 0;
+    this.sideSmoke = smoking ? 25 + slip * 4 : 0;
+    this.applyTireSmoke();
 
     if (this.fuse !== null) {
       this.fuse -= dt;
@@ -356,6 +378,27 @@ export class Car {
     }
   }
 
+  private applyTireSmoke() {
+    this.fx.tires.forEach((t, k) => { t.rate.value = Math.max(this.sideSmoke, this.burnout[k]!); });
+  }
+
+  /** Dirt spray and burnout smoke per driven wheel. `slips` is indexed by wheel index (0 where no contact); null grid = all concrete. */
+  updateGroundFx(grid: Grid | null, slips: readonly number[]) {
+    const p = wheelAt;
+    this.drivenIdx.forEach((wi, k) => {
+      const slip = slips[wi] ?? 0;
+      const w = this.simDef.wheels[wi]!;
+      p.set(w.position[0], w.position[1], w.position[2]).applyQuaternion(this.curr.q).add(this.curr.p);
+      const surface: Surface = grid ? surfaceAt(grid, p.x, p.z) : 'concrete';
+      const dirt = this.fx.dirt[k]!;
+      dirt.rate.value = this.wrecked ? 0 : sprayRate(slip, surface);
+      const colour = groundConfig.surfaces[surface].spray;
+      if (colour && dirt.rate.value > 0) dirt.tint(colour);
+      this.burnout[k] = !this.wrecked && surface === 'concrete' && Math.abs(slip) >= SPRAY_SLIP ? BURNOUT_SMOKE * Math.min(Math.abs(slip), 3) : 0;
+    });
+    this.applyTireSmoke();
+  }
+
   get engine() { return [...this.states.values()].find((s) => s.type === 'engine')!; }
 
   /** 0..1 summary for the server's Derby timeout tiebreak. */
@@ -365,7 +408,7 @@ export class Car {
   }
 
   dispose() {
-    for (const e of [this.fx.smoke, this.fx.black, this.fx.fire, ...this.fx.tires]) this.ctx.effects.removeEmitter(e);
+    for (const e of [this.fx.smoke, this.fx.black, this.fx.fire, ...this.fx.tires, ...this.fx.dirt]) this.ctx.effects.removeEmitter(e);
     this.view.root.removeFromParent();
     this.vehicle.dispose();
     this.ragdoll?.dispose();

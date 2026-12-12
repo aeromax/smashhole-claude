@@ -1,12 +1,18 @@
 # Quarry Pit: delivery
 
+## Quarry surface and mesh pass
+
+The shipped model uses new rock, compacted-dirt, gravel and weathered-steel textures with normal and roughness maps. The high cliff faces have additional ledges and fracture detail, and the upper benches have angular talus. The crusher has a recessed opening, cast teeth, reinforcement ribs, bolt heads and weathered safety paint.
+
+The crusher casing, terrain detail and talus are visual meshes. The existing collision, race lines, spawns and hazards come from the original named marker and collider nodes. Import the shipped `map.glb` into Blender to edit this revision.
+
 Built by `scripts/quarry/` in `3d-worlds`. Spec: `docs/superpowers/specs/2026-12-03-quarry-pit-design.md`.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `map.glb` | The Blender export. Raw: 3,364,444 bytes (3.4 MB), JPEG textures, no meshopt yet (see Q-F2 and Q-F5 in `MESH-MAPS-FOLLOWUP.md`). |
+| `map.glb` | The current visual asset with embedded JPEG textures and the original collision markers. |
 | `map.json` | For reference only: what the game's importer produced from this glb in `3d-worlds`. Your `pnpm map:import` writes the real one. |
 
 ## Install on `blender-maps`
