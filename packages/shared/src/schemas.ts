@@ -83,13 +83,11 @@ export const DamageConfigSchema = z.object({
   engine: z.object({ powerLossBelow: positive, smokeBelow: positive, blackSmokeBelow: positive, fireBelow: positive, fuseSeconds: positive }),
   wreckBodyAverage: z.number().min(0).max(1),
   wheelPullRad: z.number().min(0),
-  ejectImpulse: positive,
   slowmo: z.object({ impulse: positive, seconds: positive, timeScale: positive }),
   scrape: z.object({ minImpulse: positive, minSpeed: positive }),
   respawnSeconds: positive,
   huskSeconds: positive,
   debrisSeconds: positive,
-  ragdollSeconds: positive,
   maxDynamicBodies: z.number().int().positive(),
   explosion: z.object({ radius: positive, impulse: positive, upwardBias: z.number(), shakeSeconds: positive, shakeAmount: positive }),
 });
@@ -305,6 +303,8 @@ export const CarDefSchema = z.object({
   engineSound: z.string().optional(),
   /** Playback-rate multiplier on the engine sound: below 1 is deeper and slower. */
   enginePitch: z.number().min(0.5).max(2).optional(),
+  /** Supercharger whine on top of the engine sound, heard only under throttle. `order` = whine cycles per crank revolution (its pitch); `whine` 0 = pure whistle, 1 = buzzy whine. */
+  supercharger: z.object({ level: z.number().min(0).max(3), order: z.number().min(2).max(30), whine: z.number().min(0).max(1) }).optional(),
   paintColor: z.string(),
   /** Car Prep output: car.glb next to car.json, one node per part/wheel named in `node`. Without it, parts are boxes. */
   model: z.string().optional(),

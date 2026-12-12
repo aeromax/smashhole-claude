@@ -20,7 +20,7 @@ interface Voice {
 }
 
 export interface VoiceWorld {
-  /** Where this player's voice comes from: their car, or their ragdoll while it flies. */
+  /** Where this player's voice comes from: their car. */
   positionOf(id: string): THREE.Vector3 | null;
   /** Wrecked or spectating players talk on radio only. */
   radioOnly(id: string): boolean;

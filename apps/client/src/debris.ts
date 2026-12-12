@@ -4,7 +4,7 @@ import { damageConfig } from '@smashhole/shared';
 
 interface Item { body: RAPIER.RigidBody; obj: THREE.Object3D; t: number; life: number }
 
-/** Cosmetic, locally simulated rigid bodies (detached parts, wheels, ragdolls) with lifetimes and a body budget. */
+/** Cosmetic, locally simulated rigid bodies (detached parts, wheels) with lifetimes and a body budget. */
 export class Debris {
   private items: Item[] = [];
   private readonly world: RAPIER.World;

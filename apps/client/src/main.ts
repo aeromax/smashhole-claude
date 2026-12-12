@@ -68,7 +68,7 @@ const audio = new GameAudio(endpoint);
 const effects = new Effects(arena.scene);
 const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
 const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall
-const modeView = new ModeView(arena.scene, audio);
+const modeView = new ModeView(arena.scene, audio, effects.glows);
 const announcer = new Announcer(audio, ui.caption);
 const mut = new MutatorView(R, world, arena.scene);
 const stats = new DriverStats();
@@ -83,6 +83,7 @@ let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
+effects.warmUp(new THREE.Vector3(0, 1, 0)); // the waiting camera looks here, behind the loading screen
 let movers = new Movers(R, world, arena.scene, map);
 /** The server's latest whole prop state; applied when its map is the one loaded. */
 let propSnap: PropsSnapshot | undefined;
@@ -515,7 +516,7 @@ const voiceWorld: VoiceWorld = {
   positionOf: (id) => {
     const c = remotes.get(id)?.car;
     if (!c) return null;
-    return c.ragdoll?.airborne() ? new THREE.Vector3().copy(c.ragdoll.torso.translation()) : c.root.position;
+    return c.root.position;
   },
   radioOnly: (id) => { const p = state()?.players.get(id); return !!p && !p.alive; },
   burning: (id) => { const c = remotes.get(id)?.car; return !!c && !c.wrecked && (100 * c.engine.health) / c.engine.maxHealth < D.engine.fireBelow; },
