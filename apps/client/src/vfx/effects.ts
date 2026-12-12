@@ -36,7 +36,7 @@ const UP = new THREE.Vector3(0, 0, 1);
 interface Flash { light: THREE.PointLight; t: number; life: number; peak: number }
 interface Ring { mesh: THREE.Mesh; t: number; life: number; size: number }
 
-export interface Emitter { emitter: THREE.Object3D; rate: ConstantValue; system: ParticleSystem }
+export interface Emitter { emitter: THREE.Object3D; rate: ConstantValue; system: ParticleSystem; /** Set the particle tint (hex string). */ tint: (hex: string) => void }
 
 export class Effects {
   readonly batch = new BatchedRenderer();
@@ -151,26 +151,29 @@ export class Effects {
   }
 
   /** Continuous emitter (engine smoke, fire, tire smoke). Attach `.emitter` to a car; drive `.rate.value`. */
-  emitter(kind: 'smoke' | 'blackSmoke' | 'fire' | 'tire'): Emitter {
+  emitter(kind: 'smoke' | 'blackSmoke' | 'fire' | 'tire' | 'dirt'): Emitter {
     const rate = new ConstantValue(0);
     const presets = {
       smoke: { life: [1.5, 2.6], speed: [0.5, 1.5], size: [0.5, 0.9], color: [0.55, 0.55, 0.55, 0.55], mat: MAT.smoke, rise: 1.6, from: c3(0.6, 0.6, 0.6), to: c3(0.75, 0.75, 0.75), g: [0.6, 2.4] },
       blackSmoke: { life: [1.8, 3], speed: [0.6, 1.8], size: [0.6, 1.1], color: [0.08, 0.08, 0.08, 0.75], mat: MAT.smoke, rise: 2, from: c3(0.08, 0.08, 0.08), to: c3(0.18, 0.18, 0.18), g: [0.6, 2.8] },
       fire: { life: [0.3, 0.7], speed: [1, 2.5], size: [0.5, 0.9], color: [1, 0.6, 0.2, 1], mat: MAT.fire, rise: 4, from: c3(1, 0.85, 0.4), to: c3(0.8, 0.15, 0.02), g: [1, 0.3] },
       tire: { life: [2, 3], speed: [0.3, 1.2], size: [0.6, 1], color: [0.85, 0.85, 0.85, 0.35], mat: MAT.smoke, rise: 0.4, from: c3(0.9, 0.9, 0.9), to: c3(0.95, 0.95, 0.95), g: [0.5, 3] },
+      dirt: { life: [0.4, 0.9], speed: [2, 5], size: [0.15, 0.3], color: [1, 1, 1, 1], mat: MAT.smoke, rise: -9.8, from: c3(1, 1, 1), to: c3(1, 1, 1), g: [1, 0.6] },
     } as const;
     const p = presets[kind];
+    const startColor = new ConstantColor(new QV4(p.color[0], p.color[1], p.color[2], p.color[3]));
     const system = new ParticleSystem({
       duration: 1, looping: true, worldSpace: true,
       startLife: new IntervalValue(p.life[0], p.life[1]), startSpeed: new IntervalValue(p.speed[0], p.speed[1]), startSize: new IntervalValue(p.size[0], p.size[1]),
-      startColor: new ConstantColor(new QV4(p.color[0], p.color[1], p.color[2], p.color[3])), emissionOverTime: rate,
-      shape: new SphereEmitter({ radius: kind === 'tire' ? 0.2 : 0.35 }), material: p.mat, renderMode: RenderMode.BillBoard,
+      startColor, emissionOverTime: rate,
+      shape: kind === 'dirt' ? new ConeEmitter({ radius: 0.1, angle: 0.5 }) : new SphereEmitter({ radius: kind === 'tire' ? 0.2 : 0.35 }), material: p.mat, renderMode: RenderMode.BillBoard,
     });
     system.addBehavior(new ApplyForce(new QV3(0, 1, 0), new ConstantValue(p.rise)));
     system.addBehavior(grow(p.g[0], p.g[1]));
     system.addBehavior(new ColorOverLife(new Gradient([[p.from, 0], [p.to, 1]], [[p.color[3], 0], [0, 1]])));
     this.batch.addSystem(system);
-    return { emitter: system.emitter, rate, system };
+    const tint = (hex: string) => { const c = new THREE.Color(hex); startColor.color.set(c.r, c.g, c.b, 1); };
+    return { emitter: system.emitter, rate, system, tint };
   }
 
   removeEmitter(e: Emitter) {

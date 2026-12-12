@@ -7,7 +7,7 @@ import { assetFromScene, type CarAsset } from './carAsset.ts';
 import { SAG, autoOrient, autoSplit, autoTag, buildCar, defaultSettings, importScene } from './admin/prep.ts';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { NO_INPUT } from './sim/vehicle.ts';
-import { Car, type GameCtx } from './car.ts';
+import { Car, sprayRate, type GameCtx } from './car.ts';
 import { Debris } from './debris.ts';
 import type { Effects } from './vfx/effects.ts';
 import type { GameAudio } from './audio.ts';
@@ -104,5 +104,14 @@ describe('Car Prep car on its wheels', () => {
     const z0 = car.vehicle.body.translation().z;
     for (let i = 0; i < 120; i++) { car.vehicle.step({ ...NO_INPUT, throttle: 1 }, dt); world.step(queue); }
     expect(car.vehicle.body.translation().z - z0).toBeGreaterThan(3);
+  });
+});
+
+describe('sprayRate', () => {
+  it('is zero on concrete and below the slip threshold, and rises with slip', () => {
+    expect(sprayRate(2, 'concrete')).toBe(0);
+    expect(sprayRate(0.1, 'dirt')).toBe(0);
+    expect(sprayRate(2, 'mud')).toBeGreaterThan(sprayRate(1, 'mud'));
+    expect(sprayRate(1, 'mud')).toBeGreaterThan(0);
   });
 });
