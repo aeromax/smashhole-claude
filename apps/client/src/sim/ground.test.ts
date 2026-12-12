@@ -55,7 +55,7 @@ describe('ground grid', () => {
 
   it('an unloaded wheel changes nothing', () => {
     const g = fresh(), dirty = new Set<number>();
-    applyWheel(g, wheel({ load: 0, slipLong: 2 }), dirty);
+    applyWheel(g, wheel({ load: 0.5, slipLong: 2 }), dirty);
     expect(sum(g)).toBe(0);
     expect(g.disturbed.every((d) => d === 0)).toBe(true);
     expect(dirty.size).toBe(0);

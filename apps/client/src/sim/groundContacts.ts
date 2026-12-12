@@ -30,11 +30,21 @@ export function driveSlip(throttle: number, brake: number, forwardSpeed: number,
 /** loseWheel shrinks the rest length to 0.02 m, so a snapshot's suspension length below this means the wheel is gone. */
 const LOST_BELOW = 0.04;
 
+/**
+ * A wheel must be compressed at least this much (m) to count as touching ground: Rapier is f32, so a hanging wheel
+ * reports its rest length a hair short. Snapshots carry suspension as Float32 (about 3e-8 m steps), far below this.
+ */
+const MIN_COMPRESSION = 0.005;
+
 /** Newtons on a wheel from its suspension length: compression x stiffness x the whole mass (Rapier scales spring force by chassis mass). Same for own and remote cars. */
 export function wheelLoad(def: CarDef, i: number, suspensionLength: number): number {
   const s = { ...def.suspension, ...def.wheels[i]!.suspension };
   return Math.max(0, (s.restLength - suspensionLength) * s.stiffness * def.mass);
 }
+
+/** Whether a wheel with this suspension length is on the ground and still attached. One rule for own and remote cars. */
+const touching = (def: CarDef, i: number, len: number) =>
+  len >= LOST_BELOW && ({ ...def.suspension, ...def.wheels[i]!.suspension }).restLength - len >= MIN_COMPRESSION;
 
 /** Contacts for the local car's grounded wheels. Needs the controller updated this step (call after v.step). */
 export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelContact[]): void {
@@ -45,8 +55,8 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelConta
   def.wheels.forEach((w, i) => {
     const p = c.wheelContactPoint(i);
     const len = c.wheelSuspensionLength(i) ?? 0;
+    if (!p || !touching(def, i, len)) return;
     const load = wheelLoad(def, i, len);
-    if (!p || len < LOST_BELOW || load <= 0) return;
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
     out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
@@ -67,8 +77,8 @@ export class RemoteContacts {
     const yaw = Math.atan2(f[0], f[2]);
     def.wheels.forEach((w, i) => {
       const susp = pose.suspension[i] ?? { ...def.suspension, ...w.suspension }.restLength;
+      if (!touching(def, i, susp)) return;
       const load = wheelLoad(def, i, susp);
-      if (susp < LOST_BELOW || load <= 0) return;
       // Contact point: the mount plus suspension length and tyre radius down the body's axis, as the ray-cast controller reports it.
       const m = rotate(q, [w.position[0], w.position[1] - susp - w.radius, w.position[2]]);
       const heading = yaw + (w.steer ? pose.steer : 0);

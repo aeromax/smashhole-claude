@@ -35,6 +35,12 @@ describe('RemoteContacts', () => {
     expect(out).toHaveLength(4);
     sedan.wheels.forEach((w, i) => { expect(out[i]).toMatchObject({ x: expect.closeTo(w.position[0], 5), z: expect.closeTo(w.position[2], 5) }); });
   });
+  it('gives none for fully extended wheels, even f32-rounded ones', () => {
+    const out: WheelContact[] = [];
+    const rest = sedan.wheels.map((w) => Math.fround({ ...sedan.suspension, ...w.suspension }.restLength));
+    new RemoteContacts(sedan).sample(pose({ suspension: rest }), dt, out);
+    expect(out).toHaveLength(0);
+  });
   it('gives none while stale', () => {
     const out: never[] = [];
     new RemoteContacts(sedan).sample(pose({ stale: true }), dt, out);
@@ -174,6 +180,21 @@ describe('own and remote contacts agree', () => {
     expect(own.length).toBeGreaterThanOrEqual(3);
     expect(remote).toHaveLength(own.length);
     sameSet(own, remote);
+  });
+
+  it('an airborne car makes no contacts until it lands', () => {
+    const world = createWorld(R, physicsConfig);
+    buildMapPhysics(R, world, maps['the-pit']!);
+    const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 3, -36], yaw: 0 });
+    const own: WheelContact[] = [];
+    let landed = false;
+    for (let k = 0; k < 2 / dt && !landed; k++) {
+      v.step(NO_INPUT, dt); world.step();
+      ownContacts(v, sedan, dt, own);
+      landed = own.length > 0;
+      if (!landed) expect(remoteOf(v)).toHaveLength(0);
+    }
+    expect(landed).toBe(true);
   });
 
   it('a lost wheel makes no contact on either side', () => {
