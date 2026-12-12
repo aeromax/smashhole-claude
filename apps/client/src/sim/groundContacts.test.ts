@@ -6,7 +6,7 @@ import type { WheelContact } from './ground.ts';
 import { createGrid, gripAt } from './ground.ts';
 import { GroundPhysics } from './groundPhysics.ts';
 import { ownContacts, RemoteContacts, slipLong } from './groundContacts.ts';
-import { NO_INPUT, Vehicle } from './vehicle.ts';
+import { NO_INPUT, rotate, Vehicle } from './vehicle.ts';
 import { horsepower } from '../carStats.ts';
 import type { Pose } from '../net/interp.ts';
 
@@ -111,26 +111,71 @@ describe('ownContacts slip sign', () => {
   });
 });
 
-describe('own and remote slip agree', () => {
-  it('same throttle, brake and speed give the same slipLong', () => {
+describe('own and remote contacts agree', () => {
+  const settle = (lose?: number) => {
     const world = createWorld(R, physicsConfig);
     buildMapPhysics(R, world, maps['the-pit']!);
-    const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
-    const own: WheelContact[] = [], remote: WheelContact[] = [];
-    for (let k = 0; k < 4 / dt; k++) {
-      v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step();
-    }
-    ownContacts(v, sedan, dt, own);
-    const q = v.body.rotation(), t = v.body.translation(), vel = v.body.linvel();
+    const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0.7 });
+    for (let k = 0; k < 2 / dt; k++) { v.step(NO_INPUT, dt); world.step(); }
+    if (lose !== undefined) { v.loseWheel(lose); for (let k = 0; k < 20; k++) { v.step(NO_INPUT, dt); world.step(); } }
+    return { world, v };
+  };
+  const remoteOf = (v: Vehicle): WheelContact[] => {
+    const q = v.body.rotation(), t = v.body.translation(), vel = v.body.linvel(), out: WheelContact[] = [];
     new RemoteContacts(sedan).sample({
       pos: [t.x, t.y, t.z], rot: [q.x, q.y, q.z, q.w], vel: [vel.x, vel.y, vel.z], steer: v.steer, throttle: v.throttleOut, brake: v.brakeOut, rpm: 0,
       wheelSpin: [0, 0, 0, 0], suspension: [0, 1, 2, 3].map((i) => v.controller.wheelSuspensionLength(i) ?? 0), stale: false,
-    }, dt, remote);
+    }, dt, out);
+    return out;
+  };
+
+  it('same throttle, brake and speed give the same slipLong and load', () => {
+    const { world, v } = settle();
+    for (let k = 0; k < 4 / dt; k++) { v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step(); }
+    const own: WheelContact[] = [];
+    ownContacts(v, sedan, dt, own);
+    const remote = remoteOf(v);
     expect(own).toHaveLength(4);
     own.forEach((c, i) => {
       expect(Math.abs(c.slipLong - remote[i]!.slipLong)).toBeLessThan(0.05);
       expect(Math.abs(c.load - remote[i]!.load)).toBeLessThanOrEqual(remote[i]!.load * 0.01);
     });
     expect(own.some((c) => c.load > 0)).toBe(true);
+  });
+
+  it('a settled car carries its weight', () => {
+    const { v } = settle();
+    const own: WheelContact[] = [];
+    ownContacts(v, sedan, dt, own);
+    const total = own.reduce((a, c) => a + c.load, 0);
+    expect(Math.abs(total / (sedan.mass * 9.81) - 1)).toBeLessThan(0.15);
+  });
+
+  it('puts remote contacts where the own ray hits, even tilted', () => {
+    const { v } = settle();
+    const q = v.body.rotation(), s = Math.sin(0.03), c0 = Math.cos(0.03); // 0.06 rad about the world Z axis, applied on the left
+    v.body.setRotation({ x: c0 * q.x + s * q.y, y: c0 * q.y - s * q.x, z: c0 * q.z + s * q.w, w: c0 * q.w - s * q.z }, true);
+    v.step(NO_INPUT, dt);
+    const own: WheelContact[] = [];
+    ownContacts(v, sedan, dt, own);
+    const remote = remoteOf(v);
+    expect(own.length).toBeGreaterThanOrEqual(3);
+    // Remote also lists wheels with no ground under them (zero load), so match by position.
+    own.forEach((c) => expect(Math.min(...remote.map((r) => Math.hypot(c.x - r.x, c.z - r.z)))).toBeLessThan(0.02));
+  });
+
+  it('a lost wheel makes no contact on either side', () => {
+    const { v } = settle(1);
+    const own: WheelContact[] = [];
+    ownContacts(v, sedan, dt, own);
+    const remote = remoteOf(v);
+    // The lost wheel's mount is the only place neither side may emit.
+    const [mx, , mz] = sedan.wheels[1]!.position, q = v.body.rotation(), t = v.body.translation();
+    const m = rotate(q, [mx, 0, mz]);
+    const near = (c: WheelContact) => Math.hypot(c.x - (t.x + m[0]), c.z - (t.z + m[2])) < 0.3;
+    expect(own.length).toBeGreaterThan(0);
+    expect(remote).toHaveLength(3);
+    expect(own.some(near)).toBe(false);
+    expect(remote.some(near)).toBe(false);
   });
 });
