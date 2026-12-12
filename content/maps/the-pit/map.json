@@ -10,6 +10,16 @@
     "infection",
     "insurance-fraud"
   ],
+  "terrain": {
+    "center": [
+      0,
+      0
+    ],
+    "size": [
+      124,
+      88
+    ]
+  },
   "arena": {
     "radiusX": 60,
     "radiusZ": 42,

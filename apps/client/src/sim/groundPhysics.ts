@@ -22,8 +22,8 @@ export class GroundPhysics {
 
   markDirty(tiles: Iterable<number>) { for (const t of tiles) this.dirty.add(t); }
 
-  /** Call between physics steps. */
-  flush(now: number): number {
+  /** Call between physics steps. Rebuilt tile indices are pushed to `built`. */
+  flush(now: number, built?: number[]): number {
     let n = 0;
     for (const t of this.dirty) {
       if (n >= cfg.maxTileRebuildsPerFrame) break;
@@ -31,6 +31,7 @@ export class GroundPhysics {
       this.build(t);
       this.lastBuilt[t] = now;
       this.dirty.delete(t);
+      built?.push(t);
       n++;
     }
     return n;
@@ -64,7 +65,7 @@ export class GroundPhysics {
       .setTranslation(g.x0 + (ix0 + cols / 2) * g.cell, 0, g.z0 + (iz0 + rows / 2) * g.cell)
       .setFriction(cfg.surfaces[dominant].grip);
     const old = this.colliders[t];
-    if (old) this.world.removeCollider(old, false);
+    if (old) this.world.removeCollider(old, true); // wake bales and debris resting on the old surface
     this.colliders[t] = this.world.createCollider(desc, this.body);
   }
 }

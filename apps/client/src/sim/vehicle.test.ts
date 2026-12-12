@@ -5,7 +5,7 @@ import { NO_INPUT, Vehicle, rotate, type DriveInput } from './vehicle.ts';
 import { autoShift, torqueAt } from './drivetrain.ts';
 
 const car = cars['placeholder-sedan'];
-const map = maps['the-pit']!;
+const map = { ...maps['the-pit']!, terrain: undefined }; // flat static floor: the vehicle without deformable ground
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });

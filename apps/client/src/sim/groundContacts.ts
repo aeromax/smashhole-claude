@@ -7,6 +7,9 @@ import type { WheelContact } from './ground.ts';
 // Wheel patches fed to the ground grid. CarDef wheels carry no width, so every tyre is 0.25 m wide and as long as its radius.
 const WIDTH = 0.25;
 
+/** A wheel contact that knows which wheel it came from. */
+export type CarContact = WheelContact & { wheel: number };
+
 /** (wheel surface speed - ground speed) / max(|ground speed|, 1): +1 spinning, -1 locked. */
 export const slipLong = (wheelOmega: number, radius: number, forwardSpeed: number) =>
   (wheelOmega * radius - forwardSpeed) / Math.max(Math.abs(forwardSpeed), 1);
@@ -47,7 +50,7 @@ const touching = (def: CarDef, i: number, len: number) =>
   len >= LOST_BELOW && ({ ...def.suspension, ...def.wheels[i]!.suspension }).restLength - len >= MIN_COMPRESSION;
 
 /** Contacts for the local car's grounded wheels. Needs the controller updated this step (call after v.step). */
-export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelContact[]): void {
+export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: CarContact[]): void {
   out.length = 0;
   const c = v.controller, q = v.body.rotation(), vel = v.body.linvel();
   const f = rotate(q, [0, 0, 1]);
@@ -59,7 +62,7 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelConta
     const load = wheelLoad(def, i, len);
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
-    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
+    out.push({ wheel: i, x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
   });
 }
 
@@ -68,7 +71,7 @@ export class RemoteContacts {
   private readonly def: CarDef;
   constructor(def: CarDef) { this.def = def; }
 
-  sample(pose: Pose, dt: number, out: WheelContact[]): void {
+  sample(pose: Pose, dt: number, out: CarContact[]): void {
     out.length = 0;
     if (pose.stale) return;
     const { def } = this;
@@ -83,7 +86,7 @@ export class RemoteContacts {
       const m = rotate(q, [w.position[0], w.position[1] - susp - w.radius, w.position[2]]);
       const heading = yaw + (w.steer ? pose.steer : 0);
       const fwd = pose.vel[0] * Math.sin(heading) + pose.vel[2] * Math.cos(heading);
-      out.push({ x: pose.pos[0] + m[0], z: pose.pos[2] + m[2], heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(pose.throttle, pose.brake, fwd, def, w.drive), dt });
+      out.push({ wheel: i, x: pose.pos[0] + m[0], z: pose.pos[2] + m[2], heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(pose.throttle, pose.brake, fwd, def, w.drive), dt });
     });
   }
 }

@@ -38,6 +38,7 @@ import { ReplayView } from './comedy/replayView.ts';
 import { MutatorView } from './comedy/mutators.ts';
 import { Movers } from './comedy/movers.ts';
 import { PropWorld, blast, loadPropAssets, type PropNet } from './props.ts';
+import { GroundRuntime } from './groundRuntime.ts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 document.title = names.name;
@@ -81,6 +82,8 @@ const MC = mutatorsConfig.mutators;
 // ---- Map: one physics body + one render group, swapped when the room changes map --------
 let mapPhys = buildMapPhysics(R, world, map);
 let mapView = buildMapView(map);
+const ground = new GroundRuntime(R, world, arena.scene);
+ground.load(map, mapPhys.groundBody);
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
 let movers = new Movers(R, world, arena.scene, map);
@@ -104,12 +107,14 @@ function buildProps() {
 }
 function loadMap(id: string) {
   map = maps[id] ?? maps[LOBBY_MAP]!;
+  ground.dispose(); // before mapPhys: its ground body holds the tile colliders
   mapPhys.dispose();
   movers.dispose();
   mut.clearPuddles();
   props.dispose();
   mapView.group.removeFromParent();
   mapPhys = buildMapPhysics(R, world, map);
+  ground.load(map, mapPhys.groundBody);
   mapView = buildMapView(map);
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
@@ -131,6 +136,7 @@ function onExplode(at: THREE.Vector3, ex: { radius: number; impulse: number }, b
   ev.attackerId = by && by !== me && remotes.has(by) ? by : null;
   car.applyImpact(ev);
   room?.send(MSG.impact, ev);
+  ground.impact(ev, car, performance.now() / 1000); // the server doesn't echo our own impacts back
 }
 ctx.debris.others = () => props.awakeCount() + husks.length + 1;
 /** Sumo: drop The Plate's outer rings down to `left`, as falling chunks. */
@@ -194,6 +200,7 @@ const remoteBoost = new Map<string, boolean>();
 const state = () => (room?.state as ui.MatchView | undefined)?.players ? (room!.state as ui.MatchView) : undefined;
 const myPlayer = () => state()?.players.get(me);
 const spawnFor = (slot: number) => map.spawns[slot % map.spawns.length]!;
+const carOf = (id: string) => (id === me ? car : remotes.get(id)?.car ?? bots.get(id)?.car);
 const roleOf = (id: string) => (state()?.players.get(id)?.role ?? '') as Role;
 /** A mutator is live during a match, not in the lobby. */
 const mutOn = (id: MutatorId) => { const st = state(); return !!st && st.phase !== 'lobby' && st.mutators.split(',').includes(id); };
@@ -282,7 +289,10 @@ function onGameEvent(e: GameEvent) {
   else if (e.type === 'cue') { if (!e.who || e.who.includes(me)) announcer.cue(e.cue, e.text, endpoint); }
   else if (e.type === 'swap') ui.banner('EVERYBODY SWITCH!', 2000);
   else if (e.type === 'fare') { if (e.by === me) { ui.money(e.amount, 1); ui.banner('Fare delivered!', 1800); } }
-  else if (e.type === 'roundStart') ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  else if (e.type === 'roundStart') {
+    ground.reset();
+    ui.banner(st && st.rounds > 1 ? `Round ${e.round}` : ui.modeName(st?.mode ?? ''), 1500);
+  }
   else if (e.type === 'roundEnd') {
     const who = e.winner ? `${nick(e.winner)} wins${st && st.rounds > 1 ? ` round ${e.round}` : ''}` : 'Nobody wins. Classic.';
     ui.banner(e.text ? `${e.text} · ${who}` : who, modesConfig.roundEndSeconds * 1000);
@@ -389,7 +399,7 @@ async function join() {
       r.pending = r.pending.filter((e) => e.life > s.life);
     }
   });
-  room.onMessage(MSG.impact, (ev: ImpactEvent) => applyNetImpact(ev));
+  room.onMessage(MSG.impact, (ev: ImpactEvent) => { applyNetImpact(ev); ground.impact(ev, carOf(ev.carId), performance.now() / 1000); });
   room.onMessage(MSG.impactLog, (log: Record<string, ImpactEvent[]>) => {
     for (const [id, evs] of Object.entries(log)) {
       if (bots.has(id)) continue;
@@ -544,6 +554,8 @@ function step(input: FrameInput) {
   }
   car?.vehicle.step(input, dt);
   for (const b of bots.values()) b.car?.vehicle.step(b.input, dt);
+  if (car) ground.own(car, dt);
+  for (const b of bots.values()) if (b.car) ground.own(b.car, dt);
   for (const h of husks) if (!h.remote) h.vehicle.step(NO_INPUT, dt);
   const chassis = car && !car.wrecked ? Array.from({ length: car.vehicle.body.numColliders() }, (_, i) => car!.vehicle.body.collider(i)) : [];
   props.beforeStep(chassis);
@@ -603,6 +615,7 @@ function step(input: FrameInput) {
     if (k !== 1) { ev.impulse = D.minImpulse + (ev.impulse - D.minImpulse) * k; ev.magnitude *= k; }
     car.applyImpact(ev);
     room?.send(MSG.impact, ev);
+    ground.impact(ev, car, now / 1000);
     effects.sparks(b.point, b.dir.clone().negate(), Math.min(60, 10 + b.impulse / 600));
     if (mutOn('everything-explodes') && now > explodeCooldown) {
       explodeCooldown = now + MC['everything-explodes'].cooldownSeconds * 1000;
@@ -824,6 +837,12 @@ renderer.setAnimationLoop((now) => {
   while (acc >= dt && steps < physicsConfig.maxStepsPerFrame) { step(input); acc -= dt; steps++; }
   if (steps === physicsConfig.maxStepsPerFrame) acc = 0;
   if (steps) physicsMs = (performance.now() - t0) / steps;
+  // Ground: remote cars carve from their interpolated poses, every car can land hard, then due tiles rebuild.
+  for (const r of remotes.values()) if (r.car) ground.remote(r.car, realDt);
+  const allCars = [car, ...[...bots.values(), ...remotes.values()].map((o) => o.car)];
+  for (const c of allCars) if (c) ground.landing(c);
+  ground.flush(now / 1000);
+  for (const c of [...allCars, ...husks]) if (c) ground.fx(c);
 
   if (car) carDuties(car, duty, room, mine?.slot ?? 0, input.brake, st, realDt);
   for (const b of bots.values()) if (b.car) carDuties(b.car, b.duty, b.room, st?.players.get(b.id)?.slot ?? 0, b.input.brake, st, realDt);
@@ -837,7 +856,7 @@ renderer.setAnimationLoop((now) => {
   for (const h of husks) h.update(frameDt, alpha, false);
   props.afterStep(realDt);
   mapPhys.bales.forEach((b, i) => { mapView.bales[i]!.position.copy(b.translation()); mapView.bales[i]!.quaternion.copy(b.rotation()); });
-  modeView.update(frameDt, st, (id) => (id === me ? car : remotes.get(id)?.car ?? bots.get(id)?.car));
+  modeView.update(frameDt, st, carOf);
   ctx.debris.update(frameDt);
   effects.update(frameDt);
 

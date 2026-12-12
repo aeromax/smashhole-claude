@@ -41,6 +41,7 @@ describe('ground config', () => {
   it('defaults map terrain', () => {
     const m = MapDefSchema.parse({ ...maps['the-pit']!, terrain: { center: [0, 0], size: [120, 84] } });
     expect(m.terrain).toMatchObject({ cell: 0.25, surface: 'dirt', zones: [] });
-    expect(maps['the-pit']?.terrain).toBeUndefined();
+    expect(maps['the-pit']?.terrain).toMatchObject({ center: [0, 0], size: [124, 88], cell: 0.25, surface: 'dirt' });
+    expect(maps.suburbia?.terrain).toBeUndefined();
   });
 });

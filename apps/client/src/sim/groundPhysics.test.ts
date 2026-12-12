@@ -9,7 +9,7 @@ let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
 
 // The Pit cleared of props, with a 32 x 32 m dirt patch: 2 x 2 tiles, seams on x = 0 and z = 0.
-const pit = maps['the-pit']!;
+const pit = { ...maps['the-pit']!, terrain: undefined };
 const map = MapDefSchema.parse({
   ...pit, blocks: [], ramps: [], hayBales: [], trimeshes: [], hulls: [], mud: [],
   terrain: { center: [0, 0], size: [32, 32], surface: 'dirt' },
@@ -92,6 +92,20 @@ describe('ground physics', () => {
       v.step(NO_INPUT, dt); world.step();
       expect(Math.abs(v.position[1] - y0)).toBeLessThan(0.05);
     }
+  });
+
+  it('reports the tiles it rebuilt and wakes bodies resting on them', () => {
+    const { world, grid, ground } = setup();
+    const box = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(-8, 0.5, -8));
+    world.createCollider(R.ColliderDesc.cuboid(0.5, 0.5, 0.5), box);
+    for (let i = 0; i < 300 && !box.isSleeping(); i++) world.step();
+    expect(box.isSleeping()).toBe(true);
+    const built: number[] = [];
+    ground.markDirty([tileIndex(grid, 0, 0)]);
+    ground.flush(0, built);
+    expect(built).toEqual([tileIndex(grid, 0, 0)]);
+    world.step();
+    expect(box.isSleeping()).toBe(false);
   });
 
   it('keeps a single floor without terrain and splits it around terrain', () => {

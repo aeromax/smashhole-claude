@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cars, CarDefSchema, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
-import type { WheelContact } from './ground.ts';
+import type { CarContact } from './groundContacts.ts';
 import { createGrid, gripAt } from './ground.ts';
 import { GroundPhysics } from './groundPhysics.ts';
 import { ownContacts, RemoteContacts, slipLong } from './groundContacts.ts';
@@ -36,7 +36,7 @@ describe('RemoteContacts', () => {
     sedan.wheels.forEach((w, i) => { expect(out[i]).toMatchObject({ x: expect.closeTo(w.position[0], 5), z: expect.closeTo(w.position[2], 5) }); });
   });
   it('gives none for fully extended wheels, even f32-rounded ones', () => {
-    const out: WheelContact[] = [];
+    const out: CarContact[] = [];
     const rest = sedan.wheels.map((w) => Math.fround({ ...sedan.suspension, ...w.suspension }.restLength));
     new RemoteContacts(sedan).sample(pose({ suspension: rest }), dt, out);
     expect(out).toHaveLength(0);
@@ -52,7 +52,7 @@ describe('wheelGrip', () => {
   it('slides further with less grip in the same handbrake turn', () => {
     const slide = (grip: number) => {
       const world = createWorld(R, physicsConfig);
-      buildMapPhysics(R, world, maps['the-pit']!);
+      buildMapPhysics(R, world, { ...maps['the-pit']!, terrain: undefined });
       const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
       v.wheelGrip = [grip, grip, grip, grip];
       const run = (s: number, i = NO_INPUT) => { for (let k = 0; k < s / dt; k++) { v.step(i, dt); world.step(); } };
@@ -98,9 +98,9 @@ describe('mud escape', () => {
 describe('ownContacts slip sign', () => {
   const flat = () => {
     const world = createWorld(R, physicsConfig);
-    buildMapPhysics(R, world, maps['the-pit']!);
+    buildMapPhysics(R, world, { ...maps['the-pit']!, terrain: undefined });
     const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
-    const out: WheelContact[] = [];
+    const out: CarContact[] = [];
     const step = (i: Parameters<Vehicle['step']>[0]) => { v.step(i, dt); world.step(); ownContacts(v, sedan, dt, out); };
     for (let k = 0; k < 2 / dt; k++) step(NO_INPUT);
     return { v, out, step };
@@ -121,14 +121,14 @@ describe('ownContacts slip sign', () => {
 describe('own and remote contacts agree', () => {
   const settle = (lose?: number) => {
     const world = createWorld(R, physicsConfig);
-    buildMapPhysics(R, world, maps['the-pit']!);
+    buildMapPhysics(R, world, { ...maps['the-pit']!, terrain: undefined });
     const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0.7 });
     for (let k = 0; k < 2 / dt; k++) { v.step(NO_INPUT, dt); world.step(); }
     if (lose !== undefined) { v.loseWheel(lose); for (let k = 0; k < 20; k++) { v.step(NO_INPUT, dt); world.step(); } }
     return { world, v };
   };
-  const remoteOf = (v: Vehicle): WheelContact[] => {
-    const q = v.body.rotation(), t = v.body.translation(), vel = v.body.linvel(), out: WheelContact[] = [];
+  const remoteOf = (v: Vehicle): CarContact[] => {
+    const q = v.body.rotation(), t = v.body.translation(), vel = v.body.linvel(), out: CarContact[] = [];
     new RemoteContacts(sedan).sample({
       pos: [t.x, t.y, t.z], rot: [q.x, q.y, q.z, q.w], vel: [vel.x, vel.y, vel.z], steer: v.steer, throttle: v.throttleOut, brake: v.brakeOut, rpm: 0,
       wheelSpin: [0, 0, 0, 0], suspension: [0, 1, 2, 3].map((i) => v.controller.wheelSuspensionLength(i) ?? 0), stale: false,
@@ -137,7 +137,7 @@ describe('own and remote contacts agree', () => {
   };
 
   // One-to-one match by position, each remote contact used once.
-  const sameSet = (a: WheelContact[], b: WheelContact[]) => {
+  const sameSet = (a: CarContact[], b: CarContact[]) => {
     const left = [...b];
     for (const c of a) {
       const j = left.findIndex((r) => Math.hypot(c.x - r.x, c.z - r.z) < 0.02);
@@ -150,7 +150,7 @@ describe('own and remote contacts agree', () => {
   it('same throttle, brake and speed give the same slipLong and load', () => {
     const { world, v } = settle();
     for (let k = 0; k < 4 / dt; k++) { v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step(); }
-    const own: WheelContact[] = [];
+    const own: CarContact[] = [];
     ownContacts(v, sedan, dt, own);
     const remote = remoteOf(v);
     expect(own).toHaveLength(4);
@@ -163,7 +163,7 @@ describe('own and remote contacts agree', () => {
 
   it('a settled car carries its weight', () => {
     const { v } = settle();
-    const own: WheelContact[] = [];
+    const own: CarContact[] = [];
     ownContacts(v, sedan, dt, own);
     const total = own.reduce((a, c) => a + c.load, 0);
     expect(Math.abs(total / (sedan.mass * 9.81) - 1)).toBeLessThan(0.15);
@@ -174,7 +174,7 @@ describe('own and remote contacts agree', () => {
     const q = v.body.rotation(), s = Math.sin(0.03), c0 = Math.cos(0.03); // 0.06 rad about the world Z axis, applied on the left
     v.body.setRotation({ x: c0 * q.x + s * q.y, y: c0 * q.y - s * q.x, z: c0 * q.z + s * q.w, w: c0 * q.w - s * q.z }, true);
     v.step(NO_INPUT, dt);
-    const own: WheelContact[] = [];
+    const own: CarContact[] = [];
     ownContacts(v, sedan, dt, own);
     const remote = remoteOf(v);
     expect(own.length).toBeGreaterThanOrEqual(3);
@@ -184,9 +184,9 @@ describe('own and remote contacts agree', () => {
 
   it('an airborne car makes no contacts until it lands', () => {
     const world = createWorld(R, physicsConfig);
-    buildMapPhysics(R, world, maps['the-pit']!);
+    buildMapPhysics(R, world, { ...maps['the-pit']!, terrain: undefined });
     const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 3, -36], yaw: 0 });
-    const own: WheelContact[] = [];
+    const own: CarContact[] = [];
     let landed = false;
     for (let k = 0; k < 2 / dt && !landed; k++) {
       v.step(NO_INPUT, dt); world.step();
@@ -199,7 +199,7 @@ describe('own and remote contacts agree', () => {
 
   it('a lost wheel makes no contact on either side', () => {
     const { v } = settle(1);
-    const own: WheelContact[] = [];
+    const own: CarContact[] = [];
     ownContacts(v, sedan, dt, own);
     const remote = remoteOf(v);
     expect(remote).toHaveLength(own.length);
@@ -207,7 +207,7 @@ describe('own and remote contacts agree', () => {
     // The lost wheel's mount is the only place neither side may emit.
     const [mx, , mz] = sedan.wheels[1]!.position, q = v.body.rotation(), t = v.body.translation();
     const m = rotate(q, [mx, 0, mz]);
-    const near = (c: WheelContact) => Math.hypot(c.x - (t.x + m[0]), c.z - (t.z + m[2])) < 0.3;
+    const near = (c: CarContact) => Math.hypot(c.x - (t.x + m[0]), c.z - (t.z + m[2])) < 0.3;
     expect(own.length).toBeGreaterThan(0);
     expect(own.length).toBeLessThanOrEqual(3);
     expect(own.some(near)).toBe(false);

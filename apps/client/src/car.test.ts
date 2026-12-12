@@ -32,7 +32,7 @@ const dt = 1 / physicsConfig.fixedHz;
 
 function setup(which: 'placeholder' | 'prepped' = 'placeholder') {
   const world = createWorld(R, physicsConfig);
-  buildMapPhysics(R, world, maps['the-pit']!);
+  buildMapPhysics(R, world, { ...maps['the-pit']!, terrain: undefined });
   const scene = new THREE.Scene();
   const ctx: GameCtx = { R, world, scene, effects: stubEffects, audio: stubAudio, debris: new Debris(world, scene) };
   const car = which === 'prepped'

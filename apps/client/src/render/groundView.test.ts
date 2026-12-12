@@ -6,7 +6,7 @@ import { GroundView } from './groundView.ts';
 import { buildMapView } from './arena.ts';
 
 const terrain = { center: [0, 0], size: [124, 88], cell: 0.25, surface: 'dirt', zones: [] };
-const pit = (t?: object) => MapDefSchema.parse({ ...maps['the-pit']!, ...(t ? { terrain: t } : {}) });
+const pit = (t?: object) => MapDefSchema.parse({ ...maps['the-pit']!, terrain: t });
 const grid = () => createGrid(pit(terrain))!;
 
 describe('GroundView', () => {
