@@ -1,9 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cars, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { cars, CarDefSchema, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
+import type { WheelContact } from './ground.ts';
 import { createGrid, gripAt } from './ground.ts';
 import { GroundPhysics } from './groundPhysics.ts';
-import { RemoteContacts, slipLong } from './groundContacts.ts';
+import { ownContacts, RemoteContacts, slipLong } from './groundContacts.ts';
 import { NO_INPUT, Vehicle } from './vehicle.ts';
 import { horsepower } from '../carStats.ts';
 import type { Pose } from '../net/interp.ts';
@@ -58,8 +60,10 @@ describe('wheelGrip', () => {
 });
 
 describe('mud escape', () => {
-  it('the weakest car drives out of full-depth mud on throttle alone', () => {
-    const weakest = Object.values(cars).reduce((a, b) => (horsepower(a) / a.mass <= horsepower(b) / b.mass ? a : b));
+  const carsDir = new URL('../../../../content/cars/', import.meta.url);
+  const roster = readdirSync(carsDir).filter((d) => !d.startsWith('.')).map((d) => CarDefSchema.parse(JSON.parse(readFileSync(new URL(`${d}/car.json`, carsDir), 'utf8'))));
+  const weakest = roster.reduce((a, b) => (horsepower(a) / a.mass <= horsepower(b) / b.mass ? a : b));
+  it(`the weakest car (${weakest.id}) drives out of full-depth mud on throttle alone`, () => {
     const pit = maps['the-pit']!;
     const map = MapDefSchema.parse({
       ...pit, blocks: [], ramps: [], hayBales: [], trimeshes: [], hulls: [], mud: [],
@@ -81,5 +85,28 @@ describe('mud escape', () => {
     v.sunkSurface = 'mud';
     for (let k = 0; k < 6 / dt; k++) { v.step({ ...NO_INPUT, throttle: 1 }, dt); world.step(); }
     expect(Math.hypot(...v.position.filter((_, i) => i !== 1))).toBeGreaterThan(radius);
+  });
+});
+
+describe('ownContacts slip sign', () => {
+  const flat = () => {
+    const world = createWorld(R, physicsConfig);
+    buildMapPhysics(R, world, maps['the-pit']!);
+    const v = new Vehicle(R, world, sedan, physicsConfig, { position: [-20, 1, -36], yaw: 0 });
+    const out: WheelContact[] = [];
+    const step = (i: Parameters<Vehicle['step']>[0]) => { v.step(i, dt); world.step(); ownContacts(v, sedan, dt, out); };
+    for (let k = 0; k < 2 / dt; k++) step(NO_INPUT);
+    return { v, out, step };
+  };
+  it('driven wheels spin up positive from standstill under full throttle', () => {
+    const { out, step } = flat();
+    let max = -Infinity;
+    for (let k = 0; k < 10; k++) { step({ ...NO_INPUT, throttle: 1 }); max = Math.max(max, ...out.filter((_, i) => sedan.wheels[i]!.drive).map((c) => c.slipLong)); }
+    expect(max).toBeGreaterThan(0);
+  });
+  it('braking at speed never reads as spin', () => {
+    const { v, out, step } = flat();
+    while (v.speed < 10) step({ ...NO_INPUT, throttle: 1 });
+    for (let k = 0; k < 20; k++) { step({ ...NO_INPUT, brake: 1 }); for (const c of out) expect(c.slipLong).toBeLessThanOrEqual(0); }
   });
 });

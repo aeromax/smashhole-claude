@@ -26,9 +26,14 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelConta
     prev[i] = rot;
     const p = c.wheelContactPoint(i);
     if (!c.wheelIsInContact(i) || !p || v.lostWheels.has(i)) return;
+    const load = Math.max(0, c.wheelSuspensionForce(i) ?? 0);
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
-    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load: Math.max(0, c.wheelSuspensionForce(i) ?? 0), slipLong: slipLong(omega, w.radius, fwd), dt });
+    // Rapier's wheelRotation is kinematic (it follows ground speed), so it never shows a wheel digging in.
+    // Add the share of the tyre's grip that engine force (+) or brake force opposing travel (-) is using.
+    const cap = Math.max(1, (c.wheelFrictionSlip(i) ?? 0) * load);
+    const use = ((c.wheelEngineForce(i) ?? 0) - Math.sign(fwd) * (c.wheelBrake(i) ?? 0)) / cap;
+    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: slipLong(omega, w.radius, fwd) + use, dt });
   });
 }
 
