@@ -53,6 +53,14 @@ describe('ground grid', () => {
     expect(at(g, 0, -0.5)).toBeGreaterThan(0);
   });
 
+  it('an unloaded wheel changes nothing', () => {
+    const g = fresh(), dirty = new Set<number>();
+    applyWheel(g, wheel({ load: 0, slipLong: 2 }), dirty);
+    expect(sum(g)).toBe(0);
+    expect(g.disturbed.every((d) => d === 0)).toBe(true);
+    expect(dirty.size).toBe(0);
+  });
+
   it('leaves concrete alone', () => {
     const g = fresh();
     applyWheel(g, wheel({ x: 4, z: 4, slipLong: 2 }), new Set());

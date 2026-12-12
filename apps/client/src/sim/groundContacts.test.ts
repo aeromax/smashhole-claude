@@ -24,9 +24,10 @@ describe('slipLong', () => {
 });
 
 describe('RemoteContacts', () => {
+  // Suspension slightly compressed: a fully extended wheel has no load and makes no contact.
   const pose = (o: Partial<Pose> = {}): Pose => ({
     pos: [0, 1, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], steer: 0, throttle: 0, brake: 0, rpm: 0,
-    wheelSpin: sedan.wheels.map(() => 0), suspension: sedan.wheels.map((w) => ({ ...sedan.suspension, ...w.suspension }).restLength), stale: false, ...o,
+    wheelSpin: sedan.wheels.map(() => 0), suspension: sedan.wheels.map((w) => ({ ...sedan.suspension, ...w.suspension }).restLength - 0.05), stale: false, ...o,
   });
   it('puts four contacts under the wheel mounts', () => {
     const out: never[] = [];
@@ -129,6 +130,17 @@ describe('own and remote contacts agree', () => {
     return out;
   };
 
+  // One-to-one match by position, each remote contact used once.
+  const sameSet = (a: WheelContact[], b: WheelContact[]) => {
+    const left = [...b];
+    for (const c of a) {
+      const j = left.findIndex((r) => Math.hypot(c.x - r.x, c.z - r.z) < 0.02);
+      expect(j).toBeGreaterThanOrEqual(0);
+      left.splice(j, 1);
+    }
+    expect(left).toHaveLength(0);
+  };
+
   it('same throttle, brake and speed give the same slipLong and load', () => {
     const { world, v } = settle();
     for (let k = 0; k < 4 / dt; k++) { v.step({ ...NO_INPUT, throttle: k < 3 / dt ? 1 : 0, brake: k < 3 / dt ? 0 : 1 }, dt); world.step(); }
@@ -160,8 +172,8 @@ describe('own and remote contacts agree', () => {
     ownContacts(v, sedan, dt, own);
     const remote = remoteOf(v);
     expect(own.length).toBeGreaterThanOrEqual(3);
-    // Remote also lists wheels with no ground under them (zero load), so match by position.
-    own.forEach((c) => expect(Math.min(...remote.map((r) => Math.hypot(c.x - r.x, c.z - r.z)))).toBeLessThan(0.02));
+    expect(remote).toHaveLength(own.length);
+    sameSet(own, remote);
   });
 
   it('a lost wheel makes no contact on either side', () => {
@@ -169,12 +181,14 @@ describe('own and remote contacts agree', () => {
     const own: WheelContact[] = [];
     ownContacts(v, sedan, dt, own);
     const remote = remoteOf(v);
+    expect(remote).toHaveLength(own.length);
+    sameSet(own, remote);
     // The lost wheel's mount is the only place neither side may emit.
     const [mx, , mz] = sedan.wheels[1]!.position, q = v.body.rotation(), t = v.body.translation();
     const m = rotate(q, [mx, 0, mz]);
     const near = (c: WheelContact) => Math.hypot(c.x - (t.x + m[0]), c.z - (t.z + m[2])) < 0.3;
     expect(own.length).toBeGreaterThan(0);
-    expect(remote).toHaveLength(3);
+    expect(own.length).toBeLessThanOrEqual(3);
     expect(own.some(near)).toBe(false);
     expect(remote.some(near)).toBe(false);
   });

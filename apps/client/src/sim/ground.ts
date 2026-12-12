@@ -73,6 +73,7 @@ function spill(g: Grid, ix: number, iz: number, amount: number, dirty: Set<numbe
 }
 
 export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
+  if (c.load <= 0) return; // an unloaded wheel leaves no mark, whoever's copy of the ground this is
   const hw = Math.max(c.width / 2, g.cell / 2), hl = Math.max(c.length / 2, g.cell / 2);
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   const slip = Math.abs(c.slipLong);

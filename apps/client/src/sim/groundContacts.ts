@@ -45,10 +45,11 @@ export function ownContacts(v: Vehicle, def: CarDef, dt: number, out: WheelConta
   def.wheels.forEach((w, i) => {
     const p = c.wheelContactPoint(i);
     const len = c.wheelSuspensionLength(i) ?? 0;
-    if (!c.wheelIsInContact(i) || !p || len < LOST_BELOW) return;
+    const load = wheelLoad(def, i, len);
+    if (!p || len < LOST_BELOW || load <= 0) return;
     const heading = yaw + (c.wheelSteering(i) ?? 0);
     const fwd = vel.x * Math.sin(heading) + vel.z * Math.cos(heading);
-    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load: wheelLoad(def, i, len), slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
+    out.push({ x: p.x, z: p.z, heading, width: WIDTH, length: w.radius, load, slipLong: driveSlip(v.throttleOut, v.brakeOut, fwd, def, w.drive), dt });
   });
 }
 
@@ -66,8 +67,8 @@ export class RemoteContacts {
     const yaw = Math.atan2(f[0], f[2]);
     def.wheels.forEach((w, i) => {
       const susp = pose.suspension[i] ?? { ...def.suspension, ...w.suspension }.restLength;
-      if (susp < LOST_BELOW) return;
       const load = wheelLoad(def, i, susp);
+      if (susp < LOST_BELOW || load <= 0) return;
       // Contact point: the mount plus suspension length and tyre radius down the body's axis, as the ray-cast controller reports it.
       const m = rotate(q, [w.position[0], w.position[1] - susp - w.radius, w.position[2]]);
       const heading = yaw + (w.steer ? pose.steer : 0);
