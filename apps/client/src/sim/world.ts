@@ -22,7 +22,20 @@ export function createWorld(R: Rapier, cfg: PhysicsConfig) {
 export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
   const floor = map.arena ? Math.max(300, map.arena.radiusX + 20, map.arena.radiusZ + 20) : map.ground ? map.ground.size / 2 : 0;
-  if (floor) world.createCollider(R.ColliderDesc.cuboid(floor, 0.5, floor).setTranslation(0, -0.5, 0).setFriction(1), ground);
+  const slab = (x0: number, x1: number, z0: number, z1: number) => {
+    if (x1 > x0 && z1 > z0) world.createCollider(R.ColliderDesc.cuboid((x1 - x0) / 2, 0.5, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, -0.5, (z0 + z1) / 2).setFriction(1), ground);
+  };
+  const terrain = map.terrain;
+  if (floor && !terrain) slab(-floor, floor, -floor, floor);
+  else if (floor && terrain) {
+    // Four slabs around the terrain rectangle so the heightfield tiles are the only floor inside it.
+    const { center: [cx, cz], size: [sx, sz] } = terrain;
+    const [ax0, ax1, az0, az1] = [cx - sx / 2, cx + sx / 2, cz - sz / 2, cz + sz / 2];
+    slab(-floor, ax0, -floor, floor);
+    slab(ax1, floor, -floor, floor);
+    slab(ax0, ax1, -floor, az0);
+    slab(ax0, ax1, az1, floor);
+  }
   for (const b of map.blocks) {
     if (b.solid) world.createCollider(R.ColliderDesc.cuboid(...b.half).setTranslation(...b.center).setRotation(eulerQuat(b.rot)).setFriction(b.friction), ground);
   }
@@ -66,7 +79,7 @@ export function buildMapPhysics(R: Rapier, world: RAPIER.World, map: MapDef) {
   });
 
   return {
-    bales, rings,
+    bales, rings, groundBody: ground,
     dispose() { world.removeRigidBody(ground); for (const b of bales) world.removeRigidBody(b); },
   };
 }
