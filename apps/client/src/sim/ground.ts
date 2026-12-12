@@ -13,8 +13,6 @@ export interface Grid {
 export const SURFACES: readonly Surface[] = ['concrete', 'grass', 'dirt', 'mud'];
 const cfg = groundConfig;
 const def = (g: Grid, i: number) => cfg.surfaces[SURFACES[g.surface[i]!]!];
-/** Disturbed points added per wheel contact; ~16 contacts to churn a patch. */
-const DISTURB_STEP = 8;
 
 export interface WheelContact {
   x: number; z: number; heading: number; width: number; length: number;
@@ -82,6 +80,8 @@ export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
   const ext = Math.max(hw, hl) + g.cell;
   const lo = (v: number, v0: number) => Math.max(0, Math.floor((v - ext - v0) / g.cell));
   const hi = (v: number, v0: number, n: number) => Math.min(n, Math.ceil((v + ext - v0) / g.cell));
+  // Rounded to a whole byte step, at least 1 so tiny dt still churns.
+  const disturb = Math.max(1, Math.round(cfg.disturbPerSecond * c.dt));
   const sides: number[] = [], back: number[] = [];
   let removed = 0;
   for (let iz = lo(c.z, g.z0); iz <= hi(c.z, g.z0, g.nz); iz++) for (let ix = lo(c.x, g.x0); ix <= hi(c.x, g.x0, g.nx); ix++) {
@@ -94,7 +94,7 @@ export function applyWheel(g: Grid, c: WheelContact, dirty: Set<number>): void {
       const d = Math.max(0, Math.min(s.softness * rate, g.height[i]! + s.maxDepth));
       g.height[i]! -= d;
       removed += d;
-      g.disturbed[i] = Math.min(255, g.disturbed[i]! + DISTURB_STEP);
+      g.disturbed[i] = Math.min(255, g.disturbed[i]! + disturb);
       touch(g, ix, iz, dirty);
     } else if (au <= hl && av <= hw + g.cell) sides.push(ix, iz);
     else if (av <= hw && au <= hl + g.cell && (c.slipLong > 0 ? u < 0 : u > 0)) back.push(ix, iz);

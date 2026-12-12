@@ -35,6 +35,7 @@ describe('ground config', () => {
     expect([s.concrete.grip, s.grass.grip, s.dirt.grip, s.mud.grip]).toEqual([1, 0.85, 0.85, 0.5]);
     expect(s.dirt.churnedGrip).toBe(0.75);
     expect(s.concrete.spray).toBeNull();
+    expect(groundConfig.disturbPerSecond).toBe(480);
     expect(MSG.ground).toBe('gr');
   });
   it('defaults map terrain', () => {

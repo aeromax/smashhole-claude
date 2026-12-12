@@ -11,6 +11,7 @@
   "backShare": 0.3,
   "rimMaxFactor": 0.5,
   "churnedAt": 128,
+  "disturbPerSecond": 480,
   "tileCells": 64,
   "rebuildHz": 10,
   "maxTileRebuildsPerFrame": 2,

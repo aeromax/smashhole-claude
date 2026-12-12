@@ -95,6 +95,15 @@ describe('ground grid', () => {
     expect(h.height).toEqual(before);
   });
 
+  it('churns at a rate independent of call frequency', () => {
+    const [a, b] = [fresh(), fresh()];
+    applyWheel(a, wheel({ dt: 4 / 60 }), new Set());
+    for (let i = 0; i < 4; i++) applyWheel(b, wheel({ dt: 1 / 60 }), new Set());
+    const i = Math.round((0 - a.z0) / a.cell) * (a.nx + 1) + Math.round((0 - a.x0) / a.cell);
+    expect(Math.abs(a.disturbed[i]! - b.disturbed[i]!)).toBeLessThanOrEqual(4);
+    expect(a.disturbed[i]).toBeGreaterThan(0);
+  });
+
   it('grip drops once churned', () => {
     const g = fresh();
     expect(gripAt(g, 0, 0)).toBe(0.85);

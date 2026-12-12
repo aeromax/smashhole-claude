@@ -80,7 +80,7 @@ const surfaceDef = z.object({ softness: z.number().min(0), maxDepth: z.number().
 export const GroundConfigSchema = z.object({
   surfaces: z.object({ concrete: surfaceDef, grass: surfaceDef, dirt: surfaceDef, mud: surfaceDef }),
   roll: positive, spin: positive, slipCap: positive, backShare: z.number().min(0).max(1), rimMaxFactor: z.number().min(0),
-  churnedAt: z.number().min(0).max(255),
+  churnedAt: z.number().min(0).max(255), disturbPerSecond: positive,
   tileCells: z.number().int().positive(), rebuildHz: positive, maxTileRebuildsPerFrame: z.number().int().positive(),
   craterMaxDepth: positive, craterDepthPerImpulse: positive, craterRadiusPerImpulse: positive, craterDedupeSeconds: positive, landingMinDrop: positive,
   snapshotMaxBytes: z.number().int().positive(), snapshotWaitSeconds: positive, quantStep: positive,
