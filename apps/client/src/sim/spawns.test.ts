@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CarDefSchema, botsConfig, maps, physicsConfig } from '@smashhole/shared';
 import { boundsFor, drive, newMind } from '../bots/brain.ts';
 import { GroundRuntime } from '../groundRuntime.ts';
@@ -13,6 +13,12 @@ const defs = readdirSync(carsDir).map((d) => CarDefSchema.parse(JSON.parse(readF
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
+// The ground mesh loads its dirt textures as images; node has no DOM.
+beforeAll(() => {
+  const el = () => ({ addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', { createElement: el, createElementNS: el });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 /** Metres a bot covers in its first 4 s, hunting a car parked on spawn 0 (spawn 4 for the one that starts there). */
 function firstDrive(def: (typeof defs)[number], slot: number) {
