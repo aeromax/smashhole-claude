@@ -20,7 +20,7 @@ export const REBINDABLE: [Action, string][] = [
 ];
 
 const KEY = 'settings', KEYS = 'bindings', AUTO = 'autoQuality';
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 }, units: 'metric' };
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 }, units: 'imperial' };
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const parse = (raw: string | null): unknown => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
 const isQuality = (v: unknown): v is QualityName => typeof v === 'string' && (graphicsConfig.order as readonly string[]).includes(v);
@@ -30,7 +30,7 @@ export function loadSettings(store: Store = localStorage): Settings {
   const raw = parse(store.getItem(KEY)) as { quality?: unknown; volumes?: Record<string, unknown>; units?: unknown } | undefined;
   const volumes = { ...DEFAULT_SETTINGS.volumes };
   for (const b of BUSES) { const v = raw?.volumes?.[b]; if (typeof v === 'number' && Number.isFinite(v)) volumes[b] = Math.min(1.5, Math.max(0, v)); }
-  return { quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes, units: raw?.units === 'imperial' ? 'imperial' : 'metric' };
+  return { quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes, units: raw?.units === 'metric' ? 'metric' : 'imperial' };
 }
 export const saveSettings = (s: Settings, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(s));
 
