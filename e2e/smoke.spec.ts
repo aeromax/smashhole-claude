@@ -88,13 +88,9 @@ test('two players drive, dent and finish a Derby round', async () => {
       car.vehicle.body.setLinvel({ x: 0, y: 0, z: 16 }, true);
     }, 30);
   }));
-  await a.waitForTimeout(3000);
-  const bobOnBob = await b.evaluate(fingerprint, 'local');
-  const bobOnAlice = await a.evaluate(fingerprint, bId);
-  const aliceOnAlice = await a.evaluate(fingerprint, 'local');
-  const aliceOnBob = await b.evaluate(fingerprint, aId);
-  expect(bobOnAlice).toBe(bobOnBob);
-  expect(aliceOnBob).toBe(aliceOnAlice);
+  // Impacts arrive over the network: wait until both screens agree (slow on a cold start, while shaders compile).
+  const fingerprints = async () => [await a.evaluate(fingerprint, bId), await b.evaluate(fingerprint, 'local'), await b.evaluate(fingerprint, aId), await a.evaluate(fingerprint, 'local')];
+  await expect.poll(async () => { const [bobOnAlice, bobOnBob, aliceOnBob, aliceOnAlice] = await fingerprints(); return bobOnAlice === bobOnBob && aliceOnBob === aliceOnAlice; }, { timeout: 15_000 }).toBe(true);
   // ...and the hit really dented something. Alice's front takes the big hit on her own screen; under software GL her
   // sim runs below real time, so on Bob's screen she arrives too slowly to dent him. Matching fingerprints still prove sync.
   const aliceDent = await a.evaluate(() => {

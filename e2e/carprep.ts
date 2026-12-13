@@ -8,13 +8,15 @@ export interface CarRecipe {
   source: string; id: string; name: string; blurb: string; rating: 'mild' | 'crude' | 'filthy';
   /** Fix auto-tag guesses in the parts list, as the owner would: [guessed tag, right tag]. */
   retag?: [string, string][];
-  length: number; preset: string; mass?: number; topSpeed?: number; toughness?: number; hulls?: number; color: string;
+  length: number; mass?: number; topSpeed?: number; toughness?: number; hulls?: number; color: string;
 }
 
-type Prep = { camera: { position: { x: number } }; settings: { mass: number; wheelCenter: Record<string, [number, number, number]> }; model: { pieces: { tag: string }[] } | null; wheels: { id: string }[]; bay?: { car?: { vehicle: { speed: number; body: { translation(): { z: number } } }; view: { parts: Map<string, { rest: Float32Array; mesh: { geometry: { attributes: { position: { array: Float32Array } } } } }> } } } };
+type Prep = { camera: { position: { x: number } }; settings: { mass: number; wheelCenter: Record<string, [number, number, number]> }; model: { pieces: { tag: string }[] } | null; wheels: { id: string }[]; bay?: { car?: { vehicle: { speed: number; place(p: [number, number, number], yaw: number): void; body: { translation(): { z: number }; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void } }; view: { parts: Map<string, { rest: Float32Array; mesh: { geometry: { attributes: { position: { array: Float32Array } } } } }> } } } };
 declare global { interface Window { __carprep: Prep } }
 
 export const ADMIN_PASSWORD = 'e2e-admin';
+/** Car Prep shows US units; recipes are metric. */
+export const FT = 3.28084, LB = 2.20462, MPH = 0.621371;
 
 /** How far any vertex of the test-bay car has moved from rest. */
 export const maxDent = () => {
@@ -39,7 +41,7 @@ export async function prepCar(page: Page, r: CarRecipe, opts: { paintSplit?: boo
   await openCarPrep(page);
 
   // 1. Import at the target length; auto-orient, auto-split and auto-tag run on import.
-  await page.locator('#length').fill(String(r.length));
+  await page.locator('#length').fill((r.length * FT).toFixed(1));
   await page.locator('#file').setInputFiles(`content/sources/${r.source}.glb`);
   await expect(page.locator('#status')).toContainText('wheels found', { timeout: 20_000 });
   // 2. Tags the tool guessed from a model with no part names at all, corrected by hand where it guessed wrong.
@@ -82,9 +84,8 @@ export async function prepCar(page: Page, r: CarRecipe, opts: { paintSplit?: boo
   await expect(page.locator('#status')).toContainText('wheels');
   // 5. Physics.
   await page.locator('#step-physics summary').click();
-  await page.locator('#preset').selectOption(r.preset);
-  const set = async (sel: string, v: number | undefined) => { if (v === undefined) return; await page.locator(sel).fill(String(v)); await page.locator(sel).dispatchEvent('change'); };
-  await set('#mass', r.mass); await set('#topspeed', r.topSpeed); await set('#toughness', r.toughness); await set('#hulls', r.hulls);
+  const set = async (sel: string, v: number | undefined, unit = 1) => { if (v === undefined) return; await page.locator(sel).fill(String(Math.round(v * unit))); await page.locator(sel).dispatchEvent('change'); };
+  await set('#mass', r.mass, LB); await set('#topspeed', r.topSpeed, MPH); await set('#toughness', r.toughness); await set('#hulls', r.hulls);
   // 6. Paint.
   await page.locator('#step-paintslot summary').click();
   await expect(page.locator('#paintmat')).toHaveValue('Body_Paint');
@@ -94,9 +95,11 @@ export async function prepCar(page: Page, r: CarRecipe, opts: { paintSplit?: boo
   await page.locator('#step-test summary').click();
   await page.getByRole('button', { name: 'Drive it' }).click();
   await page.waitForFunction(() => !!window.__carprep.bay?.car, null, { timeout: 20_000 });
+  // The bay is 800 m long: start 20 m short of the far wall (z = 400) and drive into it.
+  await page.evaluate(() => window.__carprep.bay!.car!.vehicle.place([0, 0.9, 380], 0));
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(() => window.__carprep.bay!.car!.vehicle.body.translation().z > 30, null, { timeout: 30_000 });
-  await page.waitForTimeout(800);
+  await page.evaluate(() => { const v = window.__carprep.bay!.car!.vehicle, t0 = performance.now(); const id = setInterval(() => { if (window.__carprep.bay?.car?.vehicle !== v || performance.now() - t0 > 2500) return clearInterval(id); v.body.setLinvel({ x: 0, y: 0, z: 16 }, true); }, 30); });
+  await page.waitForFunction(`(${maxDent.toString()})() > 0.05`, null, { timeout: 15_000, polling: 200 }).catch(() => {});
   await page.keyboard.up('KeyW');
   expect(await page.evaluate(maxDent)).toBeGreaterThan(0.05);
   await page.getByRole('button', { name: 'Back to editor' }).click();
