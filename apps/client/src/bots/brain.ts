@@ -9,10 +9,10 @@ export interface Self { pos: XZ; yaw: number; speed: number; upY: number }
 export interface Rival { id: string; pos: XZ; vel: XZ; health: number }
 /** The drivable area as an ellipse around the origin, half-widths in metres. */
 export interface Bounds { rx: number; rz: number }
-export interface Mind { target: string | null; aim: XZ; think: number; stuck: number; reverse: number; wobble: number }
+export interface Mind { target: string | null; aim: XZ; think: number; stuck: number; reverse: number; wobble: number; anchor: XZ; idle: number }
 export interface Decision { input: DriveInput; reset: boolean }
 
-export const newMind = (): Mind => ({ target: null, aim: [0, 0], think: 0, stuck: 0, reverse: 0, wobble: 0 });
+export const newMind = (): Mind => ({ target: null, aim: [0, 0], think: 0, stuck: 0, reverse: 0, wobble: 0, anchor: [0, 0], idle: 0 });
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const dist = (a: XZ, b: XZ) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -48,6 +48,10 @@ export function drive(mind: Mind, self: Self, rivals: Rival[], b: Bounds, dt: nu
   // On its roof or side: ask for the flip-back (the vehicle enforces the same wait and cooldown as the R key).
   if (self.upY < cfg.flippedUpY) { mind.stuck = 0; mind.reverse = 0; return { input, reset: true }; }
 
+  // Wedged (beached, dug into a rut, tangled with another car): backing out has not got it anywhere, so press R like a player would.
+  if (dist(self.pos, mind.anchor) > cfg.unstickRadius) { mind.anchor = self.pos; mind.idle = 0; } else mind.idle += dt;
+  const wedged = mind.idle > cfg.unstickSeconds;
+
   // Re-think a few times a second: slow reactions are what make bots beatable.
   mind.think -= dt;
   if (mind.think <= 0) {
@@ -69,7 +73,7 @@ export function drive(mind: Mind, self: Self, rivals: Rival[], b: Bounds, dt: nu
   // Backing out of a wall: reverse with the wheels turned the other way, so the nose swings toward the aim.
   if (mind.reverse > 0) {
     mind.reverse -= dt;
-    return { input: { ...input, brake: 1, steer: -steerToward(self, mind.aim, cfg.steerGain) }, reset: false };
+    return { input: { ...input, brake: 1, steer: -steerToward(self, mind.aim, cfg.steerGain) }, reset: wedged };
   }
   mind.stuck = Math.abs(self.speed) < cfg.stuckSpeed ? mind.stuck + dt : 0;
   if (mind.stuck > cfg.stuckSeconds) { mind.stuck = 0; mind.reverse = cfg.reverseSeconds; }
@@ -81,7 +85,7 @@ export function drive(mind: Mind, self: Self, rivals: Rival[], b: Bounds, dt: nu
   input.throttle = off > 1.6 ? 0.5 : ramming ? Math.max(cfg.throttle, cfg.aggression) : cfg.throttle;
   // Pointing the wrong way at speed: yank the handbrake and swing round. Looks stupid, works.
   input.handbrake = off > 2 && Math.abs(self.speed) > 8;
-  return { input, reset: false };
+  return { input, reset: wedged };
 }
 
 /** A map's drivable ellipse: The Pit's walls, The Plate's standing rings, or a flat map's ground square (its inner circle). */

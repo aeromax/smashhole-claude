@@ -63,6 +63,15 @@ describe('bot driving', () => {
     for (let t = 0; t < cfg.reverseSeconds + 0.2; t += 0.1) d = drive(mind, self({ speed: -3 }), [rival('x', 0, 20)], pit, 0.1, cfg);
     expect(d.input.throttle).toBeGreaterThan(0);
   });
+  it('asks for a reset when wedged, even while its reverse attempts wiggle it about', () => {
+    const mind = newMind();
+    const step = (pos: [number, number]) => drive(mind, self({ pos, speed: 0.5 }), [rival('x', 0, 20)], pit, 0.1, cfg);
+    let d = step([30, 0]);
+    for (let t = 0; t < cfg.unstickSeconds + 0.2; t += 0.1) d = step([30, t % 1]);
+    expect(d.reset).toBe(true);
+    // Once it gets going again, it drives.
+    expect(step([30, cfg.unstickRadius + 1]).reset).toBe(false);
+  });
   it('turns back for the middle at the edge, even with a target beyond it', () => {
     const d = drive(newMind(), self({ pos: [55, 0], yaw: Math.PI / 2, speed: 15 }), [rival('x', 70, 0)], pit, 0.016, cfg, () => 0.5);
     expect(Math.abs(d.input.steer)).toBeGreaterThan(0.5);

@@ -194,6 +194,8 @@ export const BotsConfigSchema = z.object({
   edgeMargin: nonNeg,
   lookaheadSeconds: nonNeg,
   stuckSpeed: positive, stuckSeconds: positive, reverseSeconds: positive,
+  /** A bot still within `unstickRadius` metres of one spot after `unstickSeconds` asks for a reset. */
+  unstickSeconds: positive, unstickRadius: positive,
   /** Below this "up" dot the bot asks for the flip-back. */
   flippedUpY: z.number().min(-1).max(1),
   /** A new target must score this much better than the current one to switch. */
