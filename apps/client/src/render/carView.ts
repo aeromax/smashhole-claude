@@ -53,8 +53,11 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
     interior.position.set(...def.interior.center);
     root.add(interior);
   }
-  // Model materials are cloned per car (glass cracks and lights break per car); the paint slot becomes the player's paint.
-  const own = (m: THREE.Material) => (m.name && m.name === def.paintMaterial ? paint : m.clone());
+  // Model materials are cloned per car and shared by its parts, so the car can be batched by material (carBatch.ts);
+  // the paint slot becomes the player's paint. The number plate is per part: plateDetail() edits it to fit the mesh.
+  const clones = new Map<THREE.Material | string, THREE.Material>();
+  const shared = (key: THREE.Material | string, make: () => THREE.Material) => clones.get(key) ?? clones.set(key, make()).get(key)!;
+  const own = (m: THREE.Material) => (m.name && m.name === def.paintMaterial ? paint : m.name === 'Plate' ? m.clone() : shared(m, () => m.clone()));
 
   const parts = new Map<string, PartView>();
   for (const p of def.parts) {
@@ -69,10 +72,10 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
       if (p.box.rotX) geo.rotateX(p.box.rotX);
       geo.translate(...p.box.center);
       const front = p.id.endsWith('F') || p.id.endsWith('FL') || p.id.endsWith('FR');
-      material = p.type === 'glass' ? glass.clone()
-        : p.type === 'light' ? new THREE.MeshStandardMaterial(front
+      material = p.type === 'glass' ? glass
+        : p.type === 'light' ? shared(front ? 'head' : 'tail', () => new THREE.MeshStandardMaterial(front
           ? { color: 0xffffff, emissive: 0xfff2c0, emissiveIntensity: 3 }
-          : { color: 0x550000, emissive: 0xff1a00, emissiveIntensity: 1.6 })
+          : { color: 0x550000, emissive: 0xff1a00, emissiveIntensity: 1.6 }))
         : p.type === 'bumper' ? plastic : paint;
     } else continue;
     plateDetail(geo, material);
@@ -122,11 +125,19 @@ export function buildCarView(def: CarDef, paintColor: THREE.ColorRepresentation 
   return { root, parts, wheels, paint, dust };
 }
 
+/** Parts share materials, so one that is about to change (breaks, cracks) takes its own copies first. */
+export function ownMaterials(part: PartView, paint: THREE.Material) {
+  const copy = (m: THREE.Material) => (m === paint ? m : m.clone());
+  const m = part.mesh.material;
+  part.mesh.material = Array.isArray(m) ? m.map(copy) : copy(m);
+  return [part.mesh.material].flat() as THREE.MeshStandardMaterial[];
+}
+
 export type CarView = ReturnType<typeof buildCarView>;
 
-export function crackGlass(part: PartView) {
+export function crackGlass(part: PartView, paint: THREE.Material) {
   crackTex ??= crackTexture();
-  for (const m of [part.mesh.material].flat() as THREE.MeshStandardMaterial[]) {
+  for (const m of ownMaterials(part, paint)) {
     m.map = crackTex;
     m.color.set(0x8a99a6);
     m.opacity = 0.9;

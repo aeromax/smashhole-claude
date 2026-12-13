@@ -16,6 +16,8 @@ export class GroundView {
   private base = SURFACES.map((s) => relative(cfg.surfaces[s].color));
   private churned = SURFACES.map((s) => relative(cfg.surfaces[s].churned));
   private grid: Grid;
+  /** Settles once the dirt textures have loaded. */
+  readonly ready = this.textures.ready();
 
   constructor(grid: Grid) {
     this.grid = grid;

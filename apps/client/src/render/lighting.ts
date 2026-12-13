@@ -90,12 +90,45 @@ export function createScene(renderer: THREE.WebGLRenderer) {
   let current = 0;
   const offset = new THREE.Vector3();
 
+  const pause = () => new Promise((r) => setTimeout(r, 0)); // not rAF: a hidden tab must still finish loading
+  const eye = new THREE.PerspectiveCamera();
+  const offscreen = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+
+  /** Upload textures and link shaders now, a slice at a time, rather than in the first frame that draws the map. */
+  async function warm(current: () => boolean) {
+    const textures = new Set<THREE.Texture>();
+    scene.traverse((o) => {
+      for (const m of [(o as THREE.Mesh).material ?? []].flat()) {
+        // userData.textures: ones that only reach the shader through onBeforeCompile.
+        const values = m instanceof THREE.ShaderMaterial ? Object.values(m.uniforms).map((u) => u.value) : [...Object.values(m), ...(m.userData.textures ?? [])];
+        for (const v of values) if (v instanceof THREE.Texture && v.image) textures.add(v);
+      }
+    });
+    let since = performance.now();
+    for (const texture of textures) {
+      if (!current()) return;
+      renderer.initTexture(texture);
+      if (performance.now() - since > 8) { await pause(); since = performance.now(); }
+    }
+    // Composer and probe both draw into a half-float target, which is part of the shader's key; so is having an
+    // environment map (the probe capture has none).
+    const env = scene.environment;
+    renderer.setRenderTarget(offscreen);
+    scene.environment = null;
+    renderer.compile(scene, eye);
+    scene.environment = env;
+    if (env) renderer.compile(scene, eye);
+    renderer.setRenderTarget(null);
+    // renderer.compileAsync() throws if a material is disposed mid-wait (another map switch), so poll the programs.
+    while (current() && !renderer.info.programs!.every((p) => (p as unknown as { isReady(): boolean }).isReady())) await pause();
+  }
+
   function follow(position: THREE.Vector3) {
     sun.target.position.copy(position);
     sun.position.copy(position).add(offset);
   }
 
-  async function lightMap(id: string, group?: THREE.Group, ready?: Promise<void>) {
+  async function lightMap(id: string, group?: THREE.Group, ready?: Promise<unknown>) {
     const generation = ++current;
     const profile = lightProfile(id);
     const { url } = profile;
@@ -134,6 +167,8 @@ export function createScene(renderer: THREE.WebGLRenderer) {
     scene.background = null;
     sky.visible = true;
     await ready;
+    if (generation !== current) return;
+    await warm(() => generation === current);
     if (generation !== current) return;
     // Capture the stationary surroundings only once per map. Keep moving vehicles,
     // particles and temporary flash lights out of the paint and window reflections.
