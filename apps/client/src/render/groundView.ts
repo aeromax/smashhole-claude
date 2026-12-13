@@ -1,18 +1,25 @@
 import * as THREE from 'three';
 import { groundConfig as cfg } from '@smashhole/shared';
 import { SURFACES, type Grid } from '../sim/ground.ts';
+import { Surfaces } from './surfaces.ts';
 
-/** One mesh per ground tile with a vertex per height sample; vertex colour blends surface and churned colours by track wear. */
+/** Metres per repeat of the dirt texture, matching the bowl's. */
+const TEXTURE_METRES = 3.2;
+
+/** One mesh per ground tile with a vertex per height sample. The dirt texture set covers every tile; vertex colour tints it
+ * by surface and track wear, relative to plain dirt so untouched dirt shows the texture as is. */
 export class GroundView {
   readonly group = new THREE.Group();
   private tiles: THREE.Mesh[] = [];
-  private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-  private base = SURFACES.map((s) => new THREE.Color(cfg.surfaces[s].color));
-  private churned = SURFACES.map((s) => new THREE.Color(cfg.surfaces[s].churned));
+  private textures = new Surfaces();
+  private material = this.textures.material('dirt', 1, 1, 0xfff2df, .8);
+  private base = SURFACES.map((s) => relative(cfg.surfaces[s].color));
+  private churned = SURFACES.map((s) => relative(cfg.surfaces[s].churned));
   private grid: Grid;
 
   constructor(grid: Grid) {
     this.grid = grid;
+    this.material.vertexColors = true;
     const tc = cfg.tileCells;
     for (let tz = 0; tz < grid.tilesZ; tz++) for (let tx = 0; tx < grid.tilesX; tx++) {
       const cols = Math.min(tc, grid.nx - tx * tc), rows = Math.min(tc, grid.nz - tz * tc), w = cols + 1;
@@ -20,6 +27,12 @@ export class GroundView {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      const uv = new Float32Array(n * 2); // world metres, fixed: heights don't move vertices sideways
+      for (let r = 0, v = 0; r <= rows; r++) for (let c = 0; c <= cols; c++, v++) {
+        uv[v * 2] = (grid.x0 + (tx * tc + c) * grid.cell) / TEXTURE_METRES;
+        uv[v * 2 + 1] = -(grid.z0 + (tz * tc + r) * grid.cell) / TEXTURE_METRES;
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       const index: number[] = [];
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
         const a = r * w + c, b = a + 1, d = a + w, e = d + 1;
@@ -44,6 +57,7 @@ export class GroundView {
   dispose() {
     for (const m of this.tiles) m.geometry.dispose();
     this.material.dispose();
+    this.textures.dispose();
     this.group.clear();
     this.tiles = [];
   }
@@ -67,4 +81,11 @@ export class GroundView {
     pos.needsUpdate = col.needsUpdate = true;
     geo.computeVertexNormals();
   }
+}
+
+/** A surface colour as a tint of the dirt texture: plain dirt is white, so the texture shows unchanged. */
+function relative(hex: string) {
+  const dirt = new THREE.Color(cfg.surfaces.dirt.color);
+  const c = new THREE.Color(hex);
+  return c.setRGB(c.r / dirt.r, c.g / dirt.g, c.b / dirt.b);
 }
