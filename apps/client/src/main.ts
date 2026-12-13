@@ -991,7 +991,8 @@ renderer.setAnimationLoop((now) => {
   if (st && room) {
     ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView, solo);
     ui.renderModeBar(st, me);
-    if (st.phase !== 'results') { results = undefined; replay.stop(); }
+    // Results are sent the moment the server enters 'results', before that phase reaches us: keep them through 'roundEnd'.
+    if (st.phase !== 'results' && st.phase !== 'roundEnd') { results = undefined; replay.stop(); }
     ui.renderResults(st, me, results, () => room?.send(MSG.host, { action: 'again' }));
     if (st.phase === 'results') replay.show(document.querySelector<HTMLCanvasElement>('#replay'), results?.best ? clips.get(results.best.seq) : undefined, (id) => st.players.get(id)?.color ?? '#888888');
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
