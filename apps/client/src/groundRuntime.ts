@@ -54,6 +54,9 @@ export class GroundRuntime {
 
   constructor(R: Rapier, world: RAPIER.World, scene: THREE.Scene) { this.R = R; this.world = world; this.scene = scene; }
 
+  /** Settles once the loaded map's ground textures are in (at once on maps without terrain). */
+  get ready() { return this.view?.ready ?? Promise.resolve(); }
+
   /** Fresh ground for `map`; nothing on maps without terrain. Call dispose() first when replacing a map. */
   load(map: MapDef, groundBody: RAPIER.RigidBody) {
     this.grid = createGrid(map);

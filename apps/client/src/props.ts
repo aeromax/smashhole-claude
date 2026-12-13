@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchPieces } from './render/carBatch.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -259,6 +260,9 @@ export class PropWorld {
     const push = dir.clone().setY(0).normalize();
     let dust = 0;
     const centre = model.center.clone().applyQuaternion(rot).add(base);
+    const pieces = model.pieces.filter((p) => p.size >= C.pieceMinSize);
+    const art = batchPieces(pieces.map((p) => p.geometry), model.materials);
+    this.group.add(...art.batches);
     for (const p of model.pieces) {
       const at = p.offset.clone().applyQuaternion(rot).add(base);
       if (p.size < C.pieceMinSize) { dust++; continue; }
@@ -268,11 +272,10 @@ export class PropWorld {
         .setLinvel(push.x * k + out.x, 1 + Math.random() * 2 + out.y, push.z * k + out.z)
         .setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }));
       const hull = R.ColliderDesc.convexHull(p.hull);
-      if (!hull) { world.removeRigidBody(body); continue; }
+      const stand = art.pieces[pieces.indexOf(p)]!;
+      if (!hull) { world.removeRigidBody(body); stand.userData.removed?.(); continue; }
       world.createCollider(hull.setDensity(500).setFriction(0.8), body);
-      const mesh = new THREE.Mesh(p.geometry, model.materials.length > 1 ? model.materials : model.materials[0]);
-      mesh.castShadow = true;
-      debris.add(body, mesh);
+      debris.add(body, stand);
     }
     effects.dust(centre, 20 + dust * 6);
     this.ctx.audio.impact(9000, centre);

@@ -6,14 +6,19 @@ import { Vehicle } from './sim/vehicle.ts';
 import { scaleCarDef } from './sim/scale.ts';
 import { surfaceAt, type Grid } from './sim/ground.ts';
 import type { Rapier } from './sim/world.ts';
-import { buildCarView, crackGlass, type CarView, type PartView } from './render/carView.ts';
+import { buildCarView, crackGlass, ownMaterials, type CarView, type PartView } from './render/carView.ts';
+import { batchCar } from './render/carBatch.ts';
 import type { Effects, Emitter } from './vfx/effects.ts';
 import type { GameAudio } from './audio.ts';
 import type { Debris } from './debris.ts';
 import type { Pose } from './net/interp.ts';
 import type { CarAsset } from './carAsset.ts';
 
-export interface GameCtx { R: Rapier; world: RAPIER.World; scene: THREE.Scene; effects: Effects; audio: GameAudio; debris: Debris }
+export interface GameCtx {
+  R: Rapier; world: RAPIER.World; scene: THREE.Scene; effects: Effects; audio: GameAudio; debris: Debris;
+  /** Draw each car in a few batched calls (the game; Car Prep's bay works with the part meshes themselves). */
+  batchCars?: boolean;
+}
 
 const v3 = (a: Vec3) => new THREE.Vector3(a[0], a[1], a[2]);
 const tmp = new THREE.Vector3();
@@ -31,6 +36,7 @@ export function sprayRate(slip: number, surface: Surface): number {
 export class Car {
   readonly vehicle: Vehicle;
   readonly view: CarView;
+  private readonly batch?: ReturnType<typeof batchCar>;
   readonly id: string;
   readonly states = new Map<string, PartState>();
   readonly def: CarDef;
@@ -81,6 +87,7 @@ export class Car {
     if (opts.restitution !== undefined) for (let i = 0; i < body.numColliders(); i++) body.collider(i).setRestitution(opts.restitution);
     this.view = buildCarView(def, opts.color, opts.asset);
     this.view.root.scale.setScalar(this.scale);
+    if (ctx.batchCars) this.batch = batchCar(this.view);
     ctx.scene.add(this.view.root);
 
     for (const p of def.parts) {
@@ -211,10 +218,10 @@ export class Car {
     const pv = this.view.parts.get(e.part);
     if (!pv) return;
     const at = this.localToWorld(pv.center.toArray());
-    if (e.kind === 'crack') crackGlass(pv);
+    if (e.kind === 'crack') crackGlass(pv, this.view.paint);
     else if (e.kind === 'shatter') { pv.pivot.visible = false; fx.glass(at); this.ctx.audio.glass(at); }
     else if (e.kind === 'lightBroken') {
-      for (const m of [pv.mesh.material].flat() as THREE.MeshStandardMaterial[]) { m.emissiveIntensity = 0; m.color.set(0x222222); }
+      for (const m of ownMaterials(pv, this.view.paint)) { m.emissiveIntensity = 0; m.color.set(0x222222); }
       fx.glass(at, 12);
     } else if (e.kind === 'detach') this.detach(pv);
   }
@@ -260,6 +267,7 @@ export class Car {
     );
     world.createCollider(R.ColliderDesc.cylinder(0.13, w.radius).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }).setDensity(300).setFriction(1), body);
     const wheel = this.view.wheels[i]!.spin.clone();
+    wheel.traverse((o) => { o.visible = true; }); // hidden while batched
     debris.add(body, wheel);
     this.ctx.effects.sparks(at, new THREE.Vector3(0, 1, 0), 40);
   }
@@ -372,6 +380,7 @@ export class Car {
       if (this.fuse <= 0) this.wreck('engine');
     }
     if (this.wrecked) this.wreckAge += dt;
+    this.batch?.sync();
   }
 
   private applyTireSmoke() {
@@ -406,6 +415,7 @@ export class Car {
   dispose() {
     for (const e of [this.fx.smoke, this.fx.black, this.fx.fire, ...this.fx.tires, ...this.fx.dirt]) this.ctx.effects.removeEmitter(e);
     this.view.root.removeFromParent();
+    this.batch?.dispose();
     this.vehicle.dispose();
   }
 }

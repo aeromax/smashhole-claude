@@ -14,6 +14,9 @@ export class Debris {
   constructor(world: RAPIER.World, scene: THREE.Scene) { this.world = world; this.scene = scene; }
 
   add(body: RAPIER.RigidBody, obj: THREE.Object3D, life = damageConfig.debrisSeconds) {
+    obj.position.copy(body.translation());
+    obj.quaternion.copy(body.rotation());
+    obj.userData.moved?.();
     this.scene.add(obj);
     this.items.push({ body, obj, t: 0, life });
     // Oldest first when over the active dynamic body budget.
@@ -24,6 +27,7 @@ export class Debris {
     this.items.splice(this.items.indexOf(item), 1);
     if (this.world.getRigidBody(item.body.handle)) this.world.removeRigidBody(item.body);
     this.scene.remove(item.obj);
+    item.obj.userData.removed?.();
   }
 
   get count() { return this.items.length; }
@@ -36,6 +40,7 @@ export class Debris {
       it.obj.quaternion.copy(it.body.rotation());
       // Shrink away during the last second instead of popping.
       it.obj.scale.setScalar(Math.min(1, it.life - it.t));
+      it.obj.userData.moved?.(); // batched prop pieces (carBatch.ts) copy the pose across
     }
   }
 }
