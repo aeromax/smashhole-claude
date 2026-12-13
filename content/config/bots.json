@@ -10,6 +10,8 @@
   "stuckSpeed": 1.2,
   "stuckSeconds": 1.5,
   "reverseSeconds": 1.1,
+  "unstickSeconds": 6,
+  "unstickRadius": 4,
   "flippedUpY": 0.35,
   "targetStickiness": 1.4,
   "weakWeight": 25
