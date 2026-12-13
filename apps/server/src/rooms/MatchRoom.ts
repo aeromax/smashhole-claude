@@ -53,7 +53,7 @@ export function passwordOk(given: unknown) {
 
 type Budget = { second: number; count: Record<string, number> };
 // Expected per-second rates; anything above rateLimitFactor x this is dropped.
-const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 2, [MSG.voiceToken]: 1, [MSG.botToken]: 8, [MSG.hitClaim]: 20,
+const RATES: Record<string, number> = { [MSG.snapshot]: netConfig.snapshotHz, [MSG.impact]: 30, [MSG.wrecked]: 2, hp: 2, [MSG.setup]: 5, [MSG.host]: 5, [MSG.voiceToken]: 1, [MSG.botToken]: 8, [MSG.hitClaim]: 20,
   [MSG.propOwn]: 20, [MSG.propState]: propsConfig.stateHz, [MSG.propBreak]: 30, [MSG.stat]: 2, [MSG.fx]: 12, [MSG.ground]: GROUND_MAX_CHUNKS + 4 }; // ground: one snapshot's chunks in a burst
 
 /** Joiners stop applying ground snapshotWaitSeconds after joining: drop the ones at the head of `q` past that (plus 1 s slack). */

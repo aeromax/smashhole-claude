@@ -66,6 +66,7 @@ export class Surfaces {
     const rough = this.layer('muddy_tracks', 'roughness', 1, 1);
     const mask = raceLines(map, width, depth);
     this.textures.set('wear', mask);
+    soil.userData.textures = [mask, wet, normal, rough];
     soil.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { wear: { value: mask }, wetSoil: { value: wet }, wetNormal: { value: normal }, wetRough: { value: rough } });
       shader.fragmentShader = `uniform sampler2D wear, wetSoil, wetNormal, wetRough;\n` + shader.fragmentShader

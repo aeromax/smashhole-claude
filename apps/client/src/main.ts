@@ -69,7 +69,7 @@ const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: de
 const world = createWorld(R, physicsConfig);
 const audio = new GameAudio(endpoint);
 const effects = new Effects(arena.scene);
-const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene) };
+const ctx: GameCtx = { R, world, scene: arena.scene, effects, audio, debris: new Debris(world, arena.scene), batchCars: true };
 const fireWall = new FireWall(arena.scene, maps[LOBBY_MAP]!, effects); // only The Pit has a fire wall
 const modeView = new ModeView(arena.scene, audio, effects.glows);
 const announcer = new Announcer(audio, ui.caption);
@@ -90,7 +90,7 @@ const groundIn = groundInbox(() => ground.grid, () => ground.refresh());
 let ringsStanding = map.plate?.rings ?? 0;
 arena.scene.add(mapView.group);
 effects.setMap(map, world, R);
-const firstLight = arena.lightMap(map.id, mapView.group, mapView.ready);
+const firstLight = arena.lightMap(map.id, mapView.group, Promise.all([mapView.ready, ground.ready]));
 effects.warmUp(new THREE.Vector3(0, 1, 0)); // the waiting camera looks here, behind the loading screen
 let movers = new Movers(R, world, arena.scene, map);
 /** The server's latest whole prop state; applied when its map is the one loaded. */
@@ -111,6 +111,10 @@ function buildProps() {
   if (propSnap?.mapId === map.id) p.applySnapshot(propSnap);
   return p;
 }
+/** Set while a new map's textures and shaders load: the last frame stays up rather than stalling on the first new one. */
+let loadingMap: Promise<void> | undefined;
+/** A map's scenery, built a frame before the swap so that and the ground aren't one long frame. */
+let nextView: { id: string; view: ReturnType<typeof buildMapView> } | undefined;
 function loadMap(id: string) {
   map = maps[id] ?? maps[LOBBY_MAP]!;
   ground.dispose(); // before mapPhys: its ground body holds the tile colliders
@@ -121,11 +125,15 @@ function loadMap(id: string) {
   mapView.dispose();
   mapPhys = buildMapPhysics(R, world, map);
   ground.load(map, mapPhys.groundBody);
-  mapView = buildMapView(map);
+  if (nextView && nextView.id !== map.id) nextView.view.dispose();
+  mapView = nextView?.id === map.id ? nextView.view : buildMapView(map);
+  nextView = undefined;
   ringsStanding = map.plate?.rings ?? 0;
   arena.scene.add(mapView.group);
   effects.setMap(map, world, R);
-  void arena.lightMap(map.id, mapView.group, mapView.ready);
+  const lit = arena.lightMap(map.id, mapView.group, Promise.all([mapView.ready, ground.ready]));
+  loadingMap = lit;
+  void lit.finally(() => { if (loadingMap === lit) loadingMap = undefined; });
   movers = new Movers(R, world, arena.scene, map);
   props = buildProps();
   status.textContent = `${map.name}${room ? ` · room ${room.roomId}` : ''}`;
@@ -813,7 +821,11 @@ renderer.setAnimationLoop((now) => {
   const mine = myPlayer();
 
   // The room's map first (cars spawn on it), then Sumo's rings, then server-driven respawns.
-  if (st && st.mapId && st.mapId !== map.id) loadMap(st.mapId);
+  if (st && st.mapId && st.mapId !== map.id) {
+    const next = maps[st.mapId];
+    if (!next || nextView?.id === next.id) loadMap(st.mapId);
+    else { nextView?.view.dispose(); nextView = { id: next.id, view: buildMapView(next) }; }
+  }
   // New round: flat ground for the countdown, so the rebuild isn't in the GO frame and old ruts don't show meanwhile.
   if (st && st.phase !== lastPhase) { if (st.phase === 'countdown') ground.reset(); lastPhase = st.phase; }
   if (map.plate) {
@@ -991,7 +1003,8 @@ renderer.setAnimationLoop((now) => {
   if (st && room) {
     ui.renderLobby(st, me, room.roomId, lobby, garageList, voiceView, solo);
     ui.renderModeBar(st, me);
-    if (st.phase !== 'results') { results = undefined; replay.stop(); }
+    // Results are sent the moment the server enters 'results', before that phase reaches us: keep them through 'roundEnd'.
+    if (st.phase !== 'results' && st.phase !== 'roundEnd') { results = undefined; replay.stop(); }
     ui.renderResults(st, me, results, () => room?.send(MSG.host, { action: 'again' }));
     if (st.phase === 'results') replay.show(document.querySelector<HTMLCanvasElement>('#replay'), results?.best ? clips.get(results.best.seq) : undefined, (id) => st.players.get(id)?.color ?? '#888888');
     ui.renderScoreboard(st, me, raw.scoreboard, voiceView, lobby.mute);
@@ -1021,6 +1034,7 @@ renderer.setAnimationLoop((now) => {
       `quality  ${composer.quality}${composer.benchmarking ? ' (benchmarking…)' : ''}`,
     ].join('\n');
   }
+  if (loadingMap) return;
   renderer.info.reset();
   composer.render(frameDt, realDt);
 });

@@ -9,6 +9,14 @@ const terrain = { center: [0, 0], size: [124, 88], cell: 0.25, surface: 'dirt', 
 const pit = (t?: object) => MapDefSchema.parse({ ...maps['the-pit']!, terrain: t });
 const grid = () => createGrid(pit(terrain))!;
 
+// Map textures draw on 2D canvases and load images; node has neither.
+beforeAll(() => {
+  const ctx: object = new Proxy({}, { get: () => () => ctx, set: () => true });
+  const el = () => ({ getContext: () => ctx, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', { createElement: el, createElementNS: el });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
+
 describe('GroundView', () => {
   it('has one mesh per tile; a dent lowers the vertex and tracks recolour it', () => {
     const g = grid();
@@ -25,18 +33,14 @@ describe('GroundView', () => {
     expect(pos.getX(v)).toBeCloseTo(g.x0 + 10 * g.cell);
     expect(pos.getZ(v)).toBeCloseTo(g.z0 + 10 * g.cell);
     expect([col.getX(v), col.getY(v), col.getZ(v)]).not.toEqual([col.getX(other), col.getY(other), col.getZ(other)]);
+    // Untouched dirt leaves the texture untinted; UVs are world metres.
+    for (const k of [col.getX(other), col.getY(other), col.getZ(other)]) expect(k).toBeCloseTo(1);
+    expect(geo.getAttribute('uv').getX(1) - geo.getAttribute('uv').getX(0)).toBeCloseTo(g.cell / 3.2);
     view.dispose();
   });
 });
 
 describe('The Pit with terrain', () => {
-  // Map textures draw on 2D canvases and load images; node has neither.
-  beforeAll(() => {
-    const ctx: object = new Proxy({}, { get: () => () => ctx, set: () => true });
-    const el = () => ({ getContext: () => ctx, addEventListener() {}, removeEventListener() {} });
-    vi.stubGlobal('document', { createElement: el, createElementNS: el });
-  });
-  afterAll(() => { vi.unstubAllGlobals(); });
   const down = (group: THREE.Object3D, x: number, z: number) => {
     group.updateMatrixWorld(true);
     return new THREE.Raycaster(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0)).intersectObject(group, true).filter((h) => h.point.y < 0.1); // ground level only: ramps are meant to be there

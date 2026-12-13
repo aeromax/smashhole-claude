@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cars, groundConfig, maps, MapDefSchema, physicsConfig, type ImpactEvent } from '@smashhole/shared';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { applyCrater, createGrid, heightAt } from './sim/ground.ts';
@@ -10,6 +10,12 @@ import { carve, GroundRuntime, type GroundFeel } from './groundRuntime.ts';
 
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
+// The ground mesh loads its dirt textures as images; node has no DOM.
+beforeAll(() => {
+  const el = () => ({ addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('document', { createElement: el, createElementNS: el });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 // 32 x 32 m of dirt with a mud zone centred on (8, 8).
 const map = MapDefSchema.parse({

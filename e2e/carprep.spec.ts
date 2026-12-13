@@ -1,15 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openCarPrep, prepCar } from './carprep.ts';
+import { LB, openCarPrep, prepCar } from './carprep.ts';
 
 test.describe.configure({ mode: 'serial' });
 
-async function pickInGame(page: Page, id: string) {
+async function pickInGame(page: Page, id: string, name: string) {
   await page.goto('/?quality=low');
   await page.getByRole('button', { name: 'Multiplayer' }).click();
   await page.getByLabel('Nickname').fill('Undertaker');
   await page.locator('#join-go').click();
   await page.waitForFunction(() => !!(window as unknown as { __smashhole?: { car?: unknown } }).__smashhole?.car);
-  await page.getByLabel('Car', { exact: true }).selectOption(id);
+  // The garage gallery: flip to the car, then choose it.
+  await page.getByRole('button', { name: /· change/ }).click();
+  const gallery = page.getByRole('dialog', { name: 'Choose your car' });
+  for (let n = 0; n < 30 && !(await gallery.locator('.card h3').textContent())?.startsWith(name); n++) await gallery.getByRole('button', { name: 'Next car' }).click();
+  await gallery.getByRole('button', { name: 'Choose this car' }).click();
   await page.waitForFunction(`window.__smashhole.car.def.id === '${id}'`, null, { timeout: 10_000 });
 }
 
@@ -19,12 +23,12 @@ test('a single-mesh model goes through Car Prep into the garage, drives and crum
   const t0 = Date.now();
   await prepCar(page, {
     source: 'hearse', id: 'e2e-hearse', name: 'E2E Hearse', blurb: 'Test passenger, very quiet.', rating: 'crude',
-    length: 5.8, preset: 'Sedan', mass: 2100, color: '#222222',
+    length: 5.8, mass: 2100, color: '#222222',
   }, { paintSplit: true });
   expect(Date.now() - t0).toBeLessThan(15 * 60_000);
 
   // The game: pick it in the garage, then hit the bowl wall.
-  await pickInGame(page, 'e2e-hearse');
+  await pickInGame(page, 'e2e-hearse', 'E2E Hearse');
   const hook = 'window.__smashhole';
   expect(await page.evaluate(`[...${hook}.car.view.parts.keys()].includes('fender_FL')`)).toBe(true);
   await page.evaluate(`${hook}.car.vehicle.place([0, 0.9, 20], 0)`);
@@ -42,7 +46,7 @@ test('an existing garage car opens in Car Prep, is edited and saved over', async
   await expect(page.locator('#status')).toContainText('Editing E2E Hearse', { timeout: 20_000 });
   // Everything set when it was made came back: name, mass, the paint-split fender, four wheels.
   await expect(page.locator('#car-id')).toHaveValue('e2e-hearse');
-  await expect(page.locator('#mass')).toHaveValue('2100');
+  await expect(page.locator('#mass')).toHaveValue(String(Math.round(2100 * LB)));
   const tags = await page.evaluate(() => window.__carprep.model!.pieces.map((p) => p.tag));
   expect(tags).toContain('fender_FL');
   expect(await page.evaluate(() => window.__carprep.wheels.length)).toBe(4);
@@ -63,15 +67,15 @@ test('an existing garage car opens in Car Prep, is edited and saved over', async
   const centre = await page.evaluate(() => window.__carprep.settings.wheelCenter.wheel_FL!);
 
   await page.locator('#step-physics summary').click();
-  await page.locator('#mass').fill('2500');
+  await page.locator('#mass').fill(String(Math.round(2500 * LB)));
   await page.locator('#mass').dispatchEvent('change');
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.locator('#status')).toContainText('Published "E2E Hearse" (e2e-hearse)', { timeout: 60_000 });
 
   // The game uses the edited car.
-  await pickInGame(page, 'e2e-hearse');
+  await pickInGame(page, 'e2e-hearse', 'E2E Hearse');
   const def = await page.evaluate(() => (window as unknown as { __smashhole: { car: { def: { mass: number; suspension: { restLength: number }; wheels: { node: string; position: number[] }[] } } } }).__smashhole.car.def);
-  expect(def.mass).toBe(2500);
+  expect(def.mass).toBeCloseTo(2500, 0);
   const fl = def.wheels.find((w) => w.node === 'wheel_FL')!;
   expect(fl.position[0]).toBeCloseTo(centre[0], 2);
   expect(fl.position[2]).toBeCloseTo(centre[2], 2);
