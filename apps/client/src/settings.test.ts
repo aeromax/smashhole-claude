@@ -16,7 +16,7 @@ describe('settings', () => {
     s.setItem('settings', '{not json');
     expect(loadSettings(s)).toEqual(DEFAULT_SETTINGS);
     s.setItem('settings', JSON.stringify({ quality: 'ludicrous', volumes: { sfx: 99, engine: -4, announcer: 'loud', voice: null }, units: 'furlongs' }));
-    expect(loadSettings(s)).toEqual({ quality: 'auto', volumes: { sfx: 1.5, engine: 0, announcer: 1, voice: 1 }, units: 'metric' });
+    expect(loadSettings(s)).toEqual({ quality: 'auto', volumes: { sfx: 1.5, engine: 0, announcer: 1, voice: 1 }, units: 'imperial' });
   });
   it('remembers the benchmark result and ignores a bogus one', () => {
     const s = mem();
