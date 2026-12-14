@@ -506,7 +506,7 @@ const lobby: ui.LobbyHandlers = {
 /** Host only: open a bot's connection. The room is capped at maxPlayers, bots included. */
 async function addBot() {
   const st = state();
-  if (!room || !st || st.hostId !== me || st.players.size >= serverConfig.maxPlayers) return;
+  if (!room || !st || st.hostId !== me || st.players.size >= serverConfig.maxPlayers || maps[st.mapId]?.bots === false) return;
   const taken = new Set([...st.players.values()].map((p) => p.nickname));
   const name = botsConfig.names.find((n) => !taken.has(n)) ?? `Bot ${st.players.size + 1}`;
   const pick = garageList[Math.floor(Math.random() * garageList.length)]?.id;

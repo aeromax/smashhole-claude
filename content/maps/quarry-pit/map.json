@@ -2,6 +2,7 @@
   "id": "quarry-pit",
   "name": "Quarry Pit",
   "blurb": "A hole in the ground with ideas above its station.",
+  "bots": false,
   "modes": ["free-roam"],
   "center": [0,1.3,0],
   "spawns": [

@@ -220,7 +220,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
 
     // Bot tokens: only the host, over its own connection, can get one; each lets exactly one bot join, within a few seconds.
     this.onMessage(MSG.botToken, (client) => {
-      if (!this.allow(client, MSG.botToken) || client.sessionId !== this.state.hostId) return;
+      if (!this.allow(client, MSG.botToken) || client.sessionId !== this.state.hostId || maps[this.state.mapId]?.bots === false) return;
       const now = Date.now();
       for (const [t, v] of this.botTokens) if (v.until < now) this.botTokens.delete(t);
       const token = randomBytes(16).toString('hex');
@@ -453,6 +453,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.state.round = 0;
     this.state.rounds = roundsFor(mode);
     this.state.mapId = maps[this.lobbyMap]!.modes.includes(mode) ? this.lobbyMap : mapForMode(mode);
+    this.dropBotsIfBanned();
     for (const p of this.state.players.values()) { p.score = 0; p.wrecks = 0; p.deaths = 0; }
     this.comedy.reset();
     this.lastResults = null;
@@ -511,10 +512,17 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.ctx.emit({ type: 'roundStart', round: this.state.round });
   }
 
+  /** Maps with `bots: false` send every computer driver home: they'd only drive off the edges. */
+  private dropBotsIfBanned() {
+    if (maps[this.state.mapId]?.bots !== false) return;
+    for (const c of this.botClients()) c.leave(CloseCode.CONSENTED);
+  }
+
   private backToLobby() {
     this.mode = new FreeRoam(this.ctx);
     this.state.mode = 'free-roam';
     this.state.mapId = this.lobbyMap;
+    this.dropBotsIfBanned();
     this.groundWaiting.clear();
     this.restorePicks();
     this.resetProps();

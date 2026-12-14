@@ -393,6 +393,8 @@ export const MapDefSchema = z.object({
   /** Boxes that hurt a car whose centre is inside: `damage` per second to the engine, or `kill` wrecks it outright. */
   hazards: z.array(z.object({ center: vec3, half: vec3, rot: vec3.default([0, 0, 0]), damage: z.number().min(0).default(0), kill: z.boolean().default(false), cause: z.enum(['crash', 'fire', 'fall']).default('crash') })).default([]),
   props: z.array(PropPlacementSchema).default([]),
+  /** Computer drivers allowed here. They have no route-finding, so maps full of drops and kill zones turn them off. */
+  bots: z.boolean().default(true),
   /** Taxi from Hell: where passengers wait and where they want to go. */
   taxi: z.object({ pickups: z.array(vec3).min(2), dropoffs: z.array(vec3).min(2) }).optional(),
   /** Kinematic set pieces driven by the shared wall clock, so every client sees the same swing: the Junkyard's wrecking ball and crusher. */
