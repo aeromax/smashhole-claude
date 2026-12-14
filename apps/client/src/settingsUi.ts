@@ -1,6 +1,6 @@
 import { graphicsConfig, type QualityName } from '@smashhole/shared';
 import { BUSES, DEFAULT_SETTINGS, REBINDABLE, loadSettings, saveSettings, type Action, type Bus, type Units } from './settings.ts';
-import { keysFor, rebind, resetBindings } from './input.ts';
+import { keysFor, rebind, resetBindings, setControls } from './input.ts';
 
 const BUS_LABEL: Record<Bus, string> = { sfx: 'Effects', engine: 'Engines', announcer: 'Announcer', voice: 'Voice chat' };
 const QUALITY_LABEL: Record<QualityName, string> = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
@@ -47,15 +47,20 @@ export function initSettings(hooks: SettingsHooks) {
       ${BUSES.map((b) => `<label class="vol"><span>${BUS_LABEL[b]}</span><input type="range" min="0" max="150" step="5" value="${Math.round(settings.volumes[b] * 100)}" data-vol="${b}" aria-label="${BUS_LABEL[b]} volume" /><output>${Math.round(settings.volumes[b] * 100)}%</output></label>`).join('')}
       ${hooks.micTest?.available() ? `<button class="ghost" data-act="mictest">${hooks.micTest.active() ? 'Stop mic test' : 'Mic test'}</button>` : ''}
       <h3>Controls</h3>
+      <label class="check"><input type="checkbox" data-act="touch"${settings.touch ? ' checked' : ''} /> Touch controls</label>
+      <p class="note">Left thumb: up gas, down brake/reverse, left handbrake. Right thumb: steer.</p>
+      <label class="check"><input type="checkbox" data-act="mouseSteer"${settings.mouseSteer ? ' checked' : ''} /> Mouse steering</label>
+      <label class="vol"><span>Sensitivity</span><input type="range" min="50" max="200" step="10" value="${Math.round(settings.steerSensitivity * 100)}" data-sens aria-label="Touch and mouse steering sensitivity" /><output>${Math.round(settings.steerSensitivity * 100)}%</output></label>
       <div class="keys">${REBINDABLE.map(([a, label]) => `<span>${label}</span><button class="ghost mini" data-key="${a}" aria-label="Rebind ${label}">${capturing === a ? 'Press a key…' : key(a)}</button>`).join('')}</div>
       <button class="ghost" data-act="reset-keys">Reset controls</button>
       <p class="note">Gamepad uses the standard mapping. Esc closes this.</p>`;
   };
   const open = (on: boolean) => { el.hidden = !on; capturing = undefined; if (on) render(); };
-  const save = () => saveSettings(settings);
+  const save = () => { saveSettings(settings); setControls(settings); };
 
   el.addEventListener('input', (e) => {
     const t = e.target as HTMLInputElement;
+    if ('sens' in t.dataset) { settings.steerSensitivity = Number(t.value) / 100; save(); t.nextElementSibling!.textContent = `${t.value}%`; return; }
     if (!t.dataset.vol) return;
     const bus = t.dataset.vol as Bus, v = Number(t.value) / 100;
     settings.volumes[bus] = v; hooks.setVolume(bus, v); save();
@@ -64,6 +69,7 @@ export function initSettings(hooks: SettingsHooks) {
   el.addEventListener('change', (e) => {
     const t = e.target as HTMLSelectElement;
     if (t.dataset.act === 'units') { units = settings.units = t.value as Units; save(); t.blur(); return; }
+    if (t.dataset.act === 'touch' || t.dataset.act === 'mouseSteer') { settings[t.dataset.act] = (e.target as HTMLInputElement).checked; save(); t.blur(); return; }
     if (t.dataset.act !== 'quality') return;
     settings.quality = t.value as Settings['quality']; save(); hooks.setQuality(settings.quality); render(); t.blur();
   });

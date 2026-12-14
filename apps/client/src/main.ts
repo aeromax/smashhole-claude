@@ -982,7 +982,7 @@ renderer.setAnimationLoop((now) => {
         : car.wrecked ? (room ? 'WRECKED' : `WRECKED · back in ${Math.max(0, Math.ceil(offlineRespawn))}`)
           : car.fuse !== null ? `ENGINE FUSE ${car.fuse.toFixed(1)}s`
             : pad ? 'Press E to launch'
-              : scaleWarning(st, car) ?? roleHint(st) ?? (car.vehicle.canReset && roleOf(me) !== 'jugg' ? 'Stuck? Hold R to flip back over' : '');
+              : scaleWarning(st, car) ?? roleHint(st) ?? (car.vehicle.canReset && roleOf(me) !== 'jugg' ? `Stuck? Hold ${matchMedia('(pointer: coarse)').matches ? '↻' : 'R'} to flip back over` : '');
   if (car) drawDamage($<HTMLCanvasElement>('#damage'), car);
   if (voice) {
     voice.update(raw.pushToTalk, raw.radio, !!car?.wrecked || mine?.alive === false, voiceWorld);

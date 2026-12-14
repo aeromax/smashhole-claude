@@ -4,7 +4,7 @@ export const BUSES = ['sfx', 'engine', 'announcer', 'voice'] as const;
 export type Bus = (typeof BUSES)[number];
 export type Action = keyof typeof controlsConfig.keys;
 export type Units = 'metric' | 'imperial';
-export interface Settings { quality: 'auto' | QualityName; volumes: Record<Bus, number>; units: Units }
+export interface Settings { quality: 'auto' | QualityName; volumes: Record<Bus, number>; units: Units; touch: boolean; mouseSteer: boolean; steerSensitivity: number }
 
 /** Display-only conversion: everything in the game stays SI, only what's shown changes. */
 export const speedUnit = (u: Units) => (u === 'imperial' ? 'mph' : 'km/h');
@@ -20,17 +20,24 @@ export const REBINDABLE: [Action, string][] = [
 ];
 
 const KEY = 'settings', KEYS = 'bindings', AUTO = 'autoQuality';
-export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 }, units: 'metric' };
+export const DEFAULT_SETTINGS: Settings = { quality: 'auto', volumes: { sfx: 1, engine: 1, announcer: 1, voice: 1 }, units: 'metric', touch: true, mouseSteer: false, steerSensitivity: 1 };
+
+/** Analog axis from a drag distance in px: dead for `dead`, full at `dead + range`. */
+export const dragAxis = (px: number, range: number, dead = 8) => Math.sign(px) * Math.min(1, Math.max(0, Math.abs(px) - dead) / range);
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const parse = (raw: string | null): unknown => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
 const isQuality = (v: unknown): v is QualityName => typeof v === 'string' && (graphicsConfig.order as readonly string[]).includes(v);
 
 /** Never throws: anything unreadable or out of range falls back to the default for that field. */
 export function loadSettings(store: Store = localStorage): Settings {
-  const raw = parse(store.getItem(KEY)) as { quality?: unknown; volumes?: Record<string, unknown>; units?: unknown } | undefined;
+  const raw = parse(store.getItem(KEY)) as { quality?: unknown; volumes?: Record<string, unknown>; units?: unknown; touch?: unknown; mouseSteer?: unknown; steerSensitivity?: unknown } | undefined;
   const volumes = { ...DEFAULT_SETTINGS.volumes };
   for (const b of BUSES) { const v = raw?.volumes?.[b]; if (typeof v === 'number' && Number.isFinite(v)) volumes[b] = Math.min(1.5, Math.max(0, v)); }
-  return { quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes, units: raw?.units === 'imperial' ? 'imperial' : 'metric' };
+  return {
+    quality: isQuality(raw?.quality) ? raw.quality : 'auto', volumes, units: raw?.units === 'imperial' ? 'imperial' : 'metric',
+    touch: raw?.touch !== false, mouseSteer: raw?.mouseSteer === true,
+    steerSensitivity: typeof raw?.steerSensitivity === 'number' && Number.isFinite(raw.steerSensitivity) ? Math.min(2, Math.max(0.5, raw.steerSensitivity)) : 1,
+  };
 }
 export const saveSettings = (s: Settings, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(s));
 

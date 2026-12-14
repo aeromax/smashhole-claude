@@ -183,3 +183,14 @@ meter { flex: 1; height: 14px; }
 #gallery .stat { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; font-size: 13px; }
 #gallery .bar { height: 10px; border-radius: 5px; background: #ffffff18; overflow: hidden; }
 #gallery .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+
+/* Touch and mouse driving */
+#scene { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.thumb { position: fixed; z-index: 5; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid #fff8; border-radius: 50%; pointer-events: none; }
+.thumb[hidden] { display: none; }
+.thumb i { position: absolute; left: 36px; top: 36px; width: 44px; height: 44px; border-radius: 50%; background: #fff9; transform: translate(var(--dx), var(--dy)); }
+#settings .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+#touch-buttons { display: none; position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 5; gap: 12px; }
+@media (max-aspect-ratio: 1 / 1) { #touch-buttons { bottom: 130px; } }
+#touch-buttons button { width: 52px; height: 52px; padding: 0; font-size: 24px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@media (pointer: coarse) { #help { display: none; } #touch-buttons:not([hidden]) { display: flex; } }
