@@ -57,6 +57,11 @@ export function makePropArt(type: string, def: PropType): { geometry: THREE.Buff
         block.translate(Math.sin(a) * treadRadius, 0, Math.cos(a) * treadRadius); parts.push(block);
       }
       mat.color.set('#17191a'); mat.roughness = .93;
+    } else if (type === 'cone') {
+      // Traffic cone: tapered body on a square rubber foot. ponytail: one material, so no white reflective band; add vertex colours if it reads as plain.
+      add(new THREE.ConeGeometry(w * .42, h * .9, 20), h * .05);
+      add(new THREE.BoxGeometry(w * 1.1, h * .1, w * 1.1), -h * .45);
+      mat.roughness = .6;
     } else if (def.shape === 'cylinder') {
       add(new THREE.CylinderGeometry(w / 2, w / 2, h, 20));
     } else {

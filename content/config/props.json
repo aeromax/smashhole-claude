@@ -8,6 +8,7 @@
     "crate":       { "kind": "loose", "shape": "box", "size": [1.2, 1.2, 1.2], "mass": 60, "value": 150, "color": "#a0743f" },
     "barrel":      { "kind": "loose", "shape": "cylinder", "size": [0.9, 1.2, 0.9], "mass": 50, "value": 200, "color": "#2f6f9f" },
     "tires":       { "kind": "loose", "shape": "cylinder", "size": [1.3, 0.45, 1.3], "mass": 35, "value": 100, "color": "#1c1c1c" },
+    "cone":        { "kind": "loose", "shape": "cylinder", "size": [0.45, 0.75, 0.45], "mass": 3, "value": 20, "color": "#ff6a13" },
     "pallet":      { "kind": "loose", "shape": "box", "size": [1.4, 0.9, 1.2], "mass": 70, "value": 250, "color": "#c9a46a" },
     "mailbox":     { "kind": "loose", "shape": "box", "size": [0.45, 1.3, 0.6], "mass": 25, "value": 400, "color": "#3b5f8a" },
     "portaJohn":   { "kind": "loose", "shape": "box", "size": [1.3, 2.4, 1.3], "mass": 110, "value": 800, "color": "#2c7fd0" },
