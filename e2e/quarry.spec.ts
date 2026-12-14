@@ -9,7 +9,7 @@ type Hook = {
   map: { id: string; center: V3; spawns: { position: V3; yaw: number }[]; hazards: Hazard[]; blocks: { center: V3; half: V3 }[]; hulls: { points: number[] }[]; trimeshes: { vertices: number[] }[] };
   car: {
     wrecked: boolean; wreckCause?: string; healthFraction: number;
-    vehicle: { place(p: V3, yaw: number): void; body: { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number }; linvel(): { y: number }; setLinvel(v: object, w: boolean): void } };
+    vehicle: { place(p: V3, yaw: number): void; controller: { wheelIsInContact(i: number): boolean }; body: { translation(): { x: number; y: number; z: number }; rotation(): { x: number; y: number; z: number; w: number }; linvel(): { x: number; y: number; z: number }; setLinvel(v: object, w: boolean): void } };
   };
 };
 declare global { interface Window { __smashhole: Hook } }
@@ -45,38 +45,6 @@ test('every spawn lands upright', async () => {
   }
 });
 
-test('no heading escapes the perimeter', async () => {
-  // Half the widest collider extent, plus 5 m of slack.
-  const limit = await page.evaluate(() => {
-    const m = window.__smashhole.map;
-    let r = 0;
-    const at = (x: number, z: number) => { r = Math.max(r, Math.abs(x - m.center[0]), Math.abs(z - m.center[2])); };
-    for (const b of m.blocks) at(b.center[0] + Math.sign(b.center[0]) * b.half[0], b.center[2] + Math.sign(b.center[2]) * b.half[2]);
-    for (const h of m.hulls) for (let i = 0; i < h.points.length; i += 3) at(h.points[i]!, h.points[i + 2]!);
-    for (const t of m.trimeshes) for (let i = 0; i < t.vertices.length; i += 3) at(t.vertices[i]!, t.vertices[i + 2]!);
-    return Math.SQRT2 * r + 5;
-  });
-  const escaped: string[] = [];
-  for (let k = 0; k < 12; k++) {
-    await alive();
-    const yaw = (k * Math.PI) / 6;
-    const far = await page.evaluate(({ yaw }) => new Promise<number>((done) => {
-      const h = window.__smashhole, c = h.map.center, dir = { x: Math.sin(yaw), z: Math.cos(yaw) };
-      h.car.vehicle.place([c[0], c[1] + 1, c[2]], yaw);
-      let max = 0;
-      const t0 = performance.now();
-      const id = setInterval(() => {
-        const car = window.__smashhole.car, p = car.vehicle.body.translation();
-        max = Math.max(max, Math.hypot(p.x - c[0], p.z - c[2]));
-        if (car.wrecked || performance.now() - t0 > 12_000) { clearInterval(id); done(max); return; }
-        car.vehicle.body.setLinvel({ x: dir.x * 40, y: car.vehicle.body.linvel().y, z: dir.z * 40 }, true);
-      }, 50);
-    }), { yaw });
-    if (far > limit) escaped.push(`${k * 30}° reached ${far.toFixed(0)} m`);
-  }
-  expect(escaped, `limit ${limit.toFixed(0)} m`).toEqual([]);
-});
-
 test('kill hazards fire from the air', async () => {
   const kills = await page.evaluate(() => window.__smashhole.map.hazards.filter((h) => h.kill));
   for (const h of kills) {
@@ -96,4 +64,40 @@ test('damage hazards hurt', async () => {
     await page.evaluate((h) => window.__smashhole.car.vehicle.place([h.center[0], h.center[1], h.center[2]], 0), h);
     await page.waitForFunction((b) => window.__smashhole.car.healthFraction < b || window.__smashhole.car.wrecked, before, { timeout: 2000 });
   }
+});
+
+// Last: it is expected red on today's map, and the suite is serial.
+test('no heading escapes the perimeter', async () => {
+  // The colliders' bounding rectangle, plus 5 m of slack on every side.
+  const box = await page.evaluate(() => {
+    const m = window.__smashhole.map, r = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    const at = (x: number, z: number) => { r.x0 = Math.min(r.x0, x); r.x1 = Math.max(r.x1, x); r.z0 = Math.min(r.z0, z); r.z1 = Math.max(r.z1, z); };
+    for (const b of m.blocks) { at(b.center[0] - b.half[0], b.center[2] - b.half[2]); at(b.center[0] + b.half[0], b.center[2] + b.half[2]); }
+    for (const h of m.hulls) for (let i = 0; i < h.points.length; i += 3) at(h.points[i]!, h.points[i + 2]!);
+    for (const t of m.trimeshes) for (let i = 0; i < t.vertices.length; i += 3) at(t.vertices[i]!, t.vertices[i + 2]!);
+    return { x0: r.x0 - 5, x1: r.x1 + 5, z0: r.z0 - 5, z1: r.z1 + 5 };
+  });
+  const escaped: string[] = [];
+  for (let k = 0; k < 12; k++) {
+    await alive();
+    const yaw = (k * Math.PI) / 6;
+    const out = await page.evaluate(({ yaw, box }) => new Promise<string>((done) => {
+      const h = window.__smashhole, c = h.map.center, dir = { x: Math.sin(yaw), z: Math.cos(yaw) };
+      h.car.vehicle.place([c[0], c[1] + 1, c[2]], yaw);
+      const t0 = performance.now();
+      const id = setInterval(() => {
+        const car = window.__smashhole.car, v = car.vehicle, b = v.body, p = b.translation(), q = b.rotation();
+        if (p.x < box.x0 || p.x > box.x1 || p.z < box.z0 || p.z > box.z1) { clearInterval(id); done(`left at (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`); return; }
+        if (car.wrecked || performance.now() - t0 > 12_000) { clearInterval(id); done(''); return; }
+        // Drive like a car could: top speed up only with wheels on the ground and the body near level (not up a wall),
+        // and only forwards along the heading. Collisions and airtime keep whatever speed physics leaves.
+        const grounded = [0, 1, 2, 3].filter((i) => v.controller.wheelIsInContact(i)).length >= 2;
+        const level = 1 - 2 * (q.x * q.x + q.z * q.z) > 0.85;
+        const lv = b.linvel(), along = lv.x * dir.x + lv.z * dir.z, push = Math.min(4, 40 - along);
+        if (grounded && level && push > 0) b.setLinvel({ x: lv.x + dir.x * push, y: lv.y, z: lv.z + dir.z * push }, true);
+      }, 50);
+    }), { yaw, box });
+    if (out) escaped.push(`${k * 30}°: ${out}`);
+  }
+  expect(escaped, `bounds x ${box.x0.toFixed(0)}..${box.x1.toFixed(0)}, z ${box.z0.toFixed(0)}..${box.z1.toFixed(0)}`).toEqual([]);
 });

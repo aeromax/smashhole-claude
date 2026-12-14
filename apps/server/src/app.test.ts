@@ -118,8 +118,23 @@ describe('server', () => {
     host.send(MSG.host, { action: 'map', map: 'the-pit' });
     await until(() => host.state.mapId === 'the-pit');
     expect(await tokenFor()).toMatch(/^[0-9a-f]{32}$/);
+    // A token fetched before the switch is no good after it.
+    const early = (await tokenFor())!;
+    host.send(MSG.host, { action: 'map', map: 'quarry-pit' });
+    await until(() => host.state.mapId === 'quarry-pit');
+    await expect(new Client(url).joinById(host.roomId, { nickname: 'Late', bot: host.sessionId, botToken: early })).rejects.toThrow();
+    // A bot whose connection dropped (seat held for reconnection) is sent home too.
+    host.send(MSG.host, { action: 'map', map: 'the-pit' });
+    await until(() => host.state.mapId === 'the-pit');
+    const bot = await new Client(url).joinById(host.roomId, { nickname: 'Flaky', bot: host.sessionId, botToken: (await tokenFor())! });
+    await until(() => host.state.players.get(bot.sessionId)?.connected === true);
+    const seat = matchMaker.getLocalRoomById(host.roomId).clients.find((c) => c.sessionId === bot.sessionId) as unknown as { ref: { terminate(): void } };
+    seat.ref.terminate();
+    await until(() => host.state.players.get(bot.sessionId)?.connected === false);
+    host.send(MSG.host, { action: 'map', map: 'quarry-pit' });
+    await until(() => host.state.mapId === 'quarry-pit' && !host.state.players.has(bot.sessionId), 2000);
     await host.leave();
-  });
+  }, 30000);
 
   it('keeps a dropped player\'s seat and lets them back in place', async () => {
     const a = await new Client(url).create(serverConfig.roomName, { nickname: 'A' });
