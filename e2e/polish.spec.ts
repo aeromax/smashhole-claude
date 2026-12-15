@@ -14,17 +14,57 @@ async function enter(page: Page, path: string, nickname: string) {
   await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
 }
 
-test('Free drive skips the form and drops you into a room of your own', async ({ page }) => {
+/** On the open picker, flip right until the big name reads `name`. */
+async function flipTo(page: Page, name: string) {
+  const h3 = page.locator('.picker .info h3');
+  for (let n = 0; n < 12 && (await h3.textContent()) !== name; n++) await page.keyboard.press('ArrowRight');
+  await expect(h3).toHaveText(name);
+}
+
+test('Single player: mode, map, car, then a match with bots', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto('/?quality=low');
-  await page.getByRole('button', { name: 'Free drive' }).click({ timeout: 60_000 });
-  await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
+  await page.getByRole('button', { name: 'Single player' }).click({ timeout: 60_000 });
+  await expect(page.getByRole('dialog', { name: 'Choose mode' })).toBeVisible();
+  await flipTo(page, 'Classic Derby');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Choose map' })).toBeVisible();
+  await flipTo(page, 'The Pit');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Choose car' })).toBeVisible();
+  // Back keeps the map you had.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Choose map' })).toBeVisible();
+  await expect(page.locator('.picker .info h3')).toHaveText('The Pit');
+  await expect(page.locator('#settings')).toBeHidden(); // Esc belongs to the picker, not Settings
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => { const s = window.__smashhole?.room?.state as unknown as { phase: string; mode: string; players: Map<string, unknown> } | undefined; return s?.phase === 'playing' && s.mode === 'derby' && s.players.size === 6; }, null, { timeout: 60_000 });
   await expect(page.locator('#join')).toBeHidden();
+
+  // A reload goes straight back into the same match: no pickers, no extra bots.
+  await page.reload();
+  await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car, null, { timeout: 60_000 });
+  await expect(page.locator('.picker')).toHaveCount(0);
+  await page.waitForTimeout(3000);
+  // 6 cars, plus our old seat the server holds for reconnectSeconds after a reload. More would mean bots were added again.
+  expect(await page.evaluate(() => window.__smashhole.room.state.players.size)).toBeLessThanOrEqual(7);
+});
+
+test('Single player Free Roam has no bots and no match', async ({ page }) => {
+  await page.goto('/?quality=low');
+  await page.getByRole('button', { name: 'Single player' }).click({ timeout: 60_000 });
+  await flipTo(page, 'Free Roam Chaos');
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !!window.__smashhole?.room && !!window.__smashhole.car);
   await expect(page.locator('#loading')).toBeHidden();
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => [window.__smashhole.room.state.phase, window.__smashhole.room.state.players.size])).toEqual(['lobby', 1]);
 });
 
 test('loading screen stays up with the mode menu, then the join form; settings persist and apply', async ({ page }) => {
   await page.goto('/?quality=low');
-  await expect(page.getByRole('button', { name: 'Free drive' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Single player' })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('#loading-bar')).toBeHidden();
   await page.getByRole('button', { name: 'Multiplayer' }).click();
   await expect(page.locator('#join')).toBeVisible();

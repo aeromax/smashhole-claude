@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
   DEFAULT_CAR, LOBBY_MAP, MSG, botsConfig, cars, serverConfig, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
-  type FxMsg, type GameEvent, type ImpactEvent, type MutatorId, type ResultsMsg, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
+  type FxMsg, type ModeId, type GameEvent, type ImpactEvent, type MutatorId, type ResultsMsg, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
 import { CarCamera } from './camera.ts';
@@ -28,6 +28,8 @@ import { FrameStats, NetStats, overBudget, type Metrics } from './perf.ts';
 import { VoiceChat, type VoiceWorld } from './voice.ts';
 import { goOnline } from './online.ts';
 import { openGallery } from './gallery.ts';
+import { openPicker } from './picker.ts';
+import { mapsForMode, modesFor, soloPlan } from './singlePlayer.ts';
 import * as ui from './ui.ts';
 import { loadGarage } from './carAsset.ts';
 import { endpoint } from './net/session.ts';
@@ -64,7 +66,7 @@ const [R, garage, propAssets] = await Promise.all([
   loadPropAssets().then((a) => { progress('props', 1); return a; }),
 ]);
 /** A player's car from the garage: their pick, else the default, else the bundled placeholder. */
-const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? '') ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
+const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? (id === me ? localStorage.getItem('car') ?? '' : '')) ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
 const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
 const world = createWorld(R, physicsConfig);
 const audio = new GameAudio(endpoint);
@@ -209,7 +211,7 @@ let killCamTarget: string | null = null;
 let voice: VoiceChat | undefined;
 let voiceView: ui.VoiceView | undefined;
 let micTesting = false;
-/** Free drive: a private room with no match controls, no voice and no code to share. */
+/** Single player: a private room with no match controls, no voice and no code to share. */
 let solo = false;
 let leaving = false;
 let goneSeen = 0;
@@ -357,24 +359,33 @@ async function join() {
   let info = config;
   if (!info && auto) { showLoading('Waiting for the server…'); await waitForServer({ graceMs: 0 }); info = await fetchServerInfo(); }
   if (!info) {
-    await chooseMode(true);
+    let solo0: SoloPick | null = null;
+    while (!solo0) { await chooseMode(true); solo0 = await pickSingle(true); }
+    localStorage.setItem('car', solo0.car);
+    if (solo0.map !== map.id) loadMap(solo0.map);
     hideLoading();
     status.textContent = `${map.name} · offline (server unreachable)`;
     spawnLocal(0);
     return;
   }
   let error: string | undefined, pick: 'single' | 'multi' | undefined, singleFailed = false;
+  let soloPick: SoloPick | null = null; // set only when the pickers ran this load (not on a reload back into our room)
   for (;;) {
     const code = roomCodeFromUrl();
-    // This tab's own Free drive room (a reload or a redeploy): straight back into it.
+    // This tab's own Single player room (a reload or a redeploy): straight back into it.
     if (code && code === sessionStorage.getItem('solo')) pick = 'single';
     // An invite link (/r/CODE) or a rejoin already says multiplayer; otherwise the loading screen asks.
     if (!auto && !code && !pick) pick = await chooseMode(false);
+    if (pick === 'single' && !code && !soloPick) {
+      soloPick = await pickSingle(false);
+      if (!soloPick) { pick = undefined; continue; }
+      localStorage.setItem('car', soloPick.car); // the join sends it
+    }
     const saved = { nickname: localStorage.getItem('nickname') || 'Driver', password: localStorage.getItem('password') ?? '', code: undefined as string | undefined };
-    // Free drive skips the form: a room of your own nobody else has the code for. The form still shows if it needs a password or that last failed.
+    // Single player skips the form: a room of your own nobody else has the code for. The form still shows if it needs a password or that last failed.
     const quick = auto || (pick === 'single' && !singleFailed && !(info.passwordRequired && !saved.password));
     const form = quick ? saved : await ui.showJoin({ code, passwordRequired: info.passwordRequired, error, back: !code });
-    if (!form) { pick = undefined; error = undefined; singleFailed = false; continue; }
+    if (!form) { pick = undefined; soloPick = null; error = undefined; singleFailed = false; continue; }
     const target = code ?? form.code;
     showLoading(target ? `Joining room ${target}…` : pick === 'single' ? 'Starting your game…' : 'Creating your room…');
     try {
@@ -386,7 +397,7 @@ async function join() {
     } catch (e) {
       error = /password/i.test(String(e)) ? 'Wrong password.' : target ? `Couldn't join ${target}. Maybe it ended? Check the code, or start a new room.` : String(e);
       if (code && !/password/i.test(String(e))) history.replaceState(null, '', '/');
-      // Our Free drive room is gone: quietly start a new one.
+      // Our Single player room is gone: quietly start a new one.
       if (pick === 'single' && code && !/password/i.test(String(e))) { sessionStorage.removeItem('solo'); error = undefined; auto = false; continue; }
       singleFailed = pick === 'single';
       auto = false;
@@ -400,7 +411,7 @@ async function join() {
   conn.send = (d: Uint8Array) => { netStats.addUp(d.byteLength); send(d); };
   conn.events.onmessage = (e: MessageEvent) => { netStats.addDown((e.data as ArrayBuffer).byteLength ?? 0); onmessage?.(e); };
   setInterval(() => room?.ping((ms) => { ping = ms; }), 2000);
-  status.textContent = solo ? `${map.name} · free drive` : `${map.name} · room ${room.roomId}`;
+  status.textContent = solo ? `${map.name} · single player` : `${map.name} · room ${room.roomId}`;
   room.onMessage(MSG.snapshot, (bytes: Uint8Array) => {
     const s = decodeSnapshot(bytes, 1);
     const id = [...(state()?.players.entries() ?? [])].find(([, p]) => p.slot === bytes[0])?.[0];
@@ -459,6 +470,7 @@ async function join() {
   spawnLocal(myPlayer()!.life);
   hideLoading();
   for (let i = 0; i < botsWanted; i++) await addBot();
+  if (solo && soloPick) await startSolo(soloPick);
   // Voice: token from our server, then LiveKit (the mic prompt appears here, as the spec's join flow says).
   voiceView = { enabled: false, error: info.voice ? 'Connecting voice…' : 'Voice is off on this server.', mode: 'open', muted: new Set(), speaking: new Set(), testing: false, level: 0 };
   if (info.voice && !solo) {
@@ -502,6 +514,46 @@ const lobby: ui.LobbyHandlers = {
     void Promise.race([room?.leave(true), new Promise((r) => setTimeout(r, 1500))]).finally(() => location.assign('/'));
   },
 };
+
+type SoloPick = { mode: ModeId; map: string; car: string };
+const menuArt = import.meta.glob('../../../content/graphics/menu/*/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const art = (kind: 'modes' | 'maps', id: string): string | undefined => menuArt[`../../../content/graphics/menu/${kind}/${id}.webp`];
+
+/** Single player's three screens: mode, map, car. Back steps one screen and keeps what you had picked; Back on the first is null. */
+async function pickSingle(offline: boolean): Promise<SoloPick | null> {
+  let mode: ModeId | undefined, mapId: string | undefined, step = 0;
+  for (;;) {
+    if (step === 0) {
+      const items = modesFor(offline).map((m) => ({ id: m, name: ui.modeName(m), blurb: modesConfig[m].blurb, image: art('modes', m) }));
+      const id = await openPicker({ title: 'Choose mode', step: '1 / 3', initial: mode, items }) as ModeId | null;
+      if (!id) return null;
+      if (id !== mode) mapId = undefined;
+      mode = id;
+      step = 1;
+    } else if (step === 1) {
+      const items = mapsForMode(mode!).map((m) => ({ id: m.id, name: m.name, blurb: m.blurb, image: art('maps', m.id) }));
+      const id = await openPicker({ title: 'Choose map', step: '2 / 3', initial: mapId, items });
+      if (!id) { step = 0; continue; }
+      mapId = id;
+      step = 2;
+    } else {
+      const id = await openGallery([...garage.values()], localStorage.getItem('car') ?? DEFAULT_CAR, localStorage.getItem('color') ?? '', '3 / 3');
+      if (!id) { step = 1; continue; }
+      return { mode: mode!, map: mapId!, car: id };
+    }
+  }
+}
+
+/** A fresh solo room into the picked match: the map, then bots, then the start. */
+async function startSolo({ mode, map: mapId }: SoloPick) {
+  const plan = soloPlan(mode, mapId);
+  if (plan.lobbyMap && state()?.mapId !== plan.lobbyMap) {
+    lobby.map(plan.lobbyMap);
+    for (let t = 0; t < 300 && state()?.mapId !== plan.lobbyMap; t++) await new Promise((r) => setTimeout(r, 30));
+  }
+  for (let i = 0; i < plan.bots; i++) await addBot();
+  if (plan.start) lobby.start(plan.start);
+}
 
 /** Host only: open a bot's connection. The room is capped at maxPlayers, bots included. */
 async function addBot() {

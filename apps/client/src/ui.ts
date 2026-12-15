@@ -64,7 +64,7 @@ const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabl
 
 export interface GarageEntry { id: string; name: string; blurb: string }
 
-/** `solo`: Free drive — just your car, the map and a way back to the menu. */
+/** `solo`: Single player — just your car, the map and a way back to the menu. */
 export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, garage: GarageEntry[], v?: VoiceView, solo = false) {
   const el = $('#lobby');
   el.hidden = st.phase !== 'lobby';

@@ -1,10 +1,12 @@
 {
   "free-roam": {
     "name": "Free Roam Chaos",
+    "blurb": "No rules, no timer, no adult supervision. Just you, the map and whatever you can break.",
     "respawnSeconds": 3
   },
   "derby": {
     "name": "Classic Derby",
+    "blurb": "Last car running wins. The arena shrinks, the paint doesn't survive, neither does your no-claims bonus.",
     "roundSeconds": 300,
     "shrinkAfterSeconds": 180,
     "shrinkToScale": 0.35,
@@ -15,6 +17,7 @@
   },
   "ctf": {
     "name": "Capture the Flag",
+    "blurb": "Grab the flag, get it home. Everyone else's only job is to ram it out of your boot.",
     "roundSeconds": 240,
     "pickupRadius": 3.5,
     "dropLockSeconds": 1,
@@ -23,6 +26,7 @@
   },
   "hot-potato": {
     "name": "Hot Potato",
+    "blurb": "Someone's got a bomb strapped to the roof. Hit somebody to pass it on before it goes off.",
     "fuseMinSeconds": 20,
     "fuseMaxSeconds": 40,
     "fuseVisibleSeconds": 5,
@@ -33,6 +37,7 @@
   },
   "sumo": {
     "name": "Sumo",
+    "blurb": "An 80 m dinner plate over a canyon. Shove everyone off it. Try not to follow them down.",
     "crumbleSeconds": 30,
     "roundSeconds": 240,
     "massScale": 2,
@@ -42,6 +47,7 @@
   },
   "juggernaut": {
     "name": "Juggernaut",
+    "blurb": "One car is huge, angry and three times tougher. Take it down for the big points.",
     "roundSeconds": 360,
     "massScale": 4,
     "torqueScale": 3,
@@ -51,6 +57,7 @@
   },
   "infection": {
     "name": "Infection",
+    "blurb": "One car's infected. Every hit spreads it. Last clean driver standing wins.",
     "roundSeconds": 240,
     "infectImpulse": 3500,
     "massScale": 1.5,
@@ -60,6 +67,7 @@
   },
   "wreck-the-world": {
     "name": "Wreck the World",
+    "blurb": "Smash anything that isn't nailed down, then the stuff that is. Combos pay double.",
     "roundSeconds": 300,
     "comboWindowSeconds": 2,
     "comboStep": 0.5,
@@ -68,6 +76,7 @@
   },
   "insurance-fraud": {
     "name": "Insurance Fraud",
+    "blurb": "Get wrecked on purpose and claim for it. The more spectacular the crash, the bigger the payout.",
     "roundSeconds": 240,
     "dollarsPerImpulse": 0.4,
     "speedBonusPerMs": 10,
@@ -81,6 +90,7 @@
   "fireDamagePerSecond": 18,
   "taxi": {
     "name": "Taxi from Hell",
+    "blurb": "Pick up the fare, drop them at the green ring. Bonus if they arrive with all their teeth.",
     "roundSeconds": 300,
     "pickupRadius": 4,
     "dropRadius": 7,

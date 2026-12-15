@@ -15,7 +15,7 @@ export function showLoading(step: string, frac?: number) {
   if (frac !== undefined) $('#loading-fill').style.width = `${Math.round(Math.min(1, Math.max(0.04, frac)) * 100)}%`;
 }
 
-/** Loading is finished: swap the bar for the Free drive / Multiplayer menu and wait for a pick. Offline, only single player works. */
+/** Loading is finished: swap the bar for the Single player / Multiplayer menu and wait for a pick. Offline, only single player works. */
 export function chooseMode(offline: boolean) {
   const el = $('#loading'), multi = $<HTMLButtonElement>('#pick-multi');
   el.hidden = false;

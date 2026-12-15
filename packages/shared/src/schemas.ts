@@ -129,23 +129,23 @@ export type QualityName = GraphicsConfig['default'];
 
 const int = z.number().int();
 export const ModesConfigSchema = z.object({
-  'free-roam': z.object({ name: z.string(), respawnSeconds: positive }),
+  'free-roam': z.object({ name: z.string(), blurb: z.string().min(1), respawnSeconds: positive }),
   derby: z.object({
-    name: z.string(), roundSeconds: positive, shrinkAfterSeconds: positive, shrinkToScale: z.number().min(0).max(1),
+    name: z.string(), blurb: z.string().min(1), roundSeconds: positive, shrinkAfterSeconds: positive, shrinkToScale: z.number().min(0).max(1),
     creditWindowSeconds: positive, wreckPoints: int, winPoints: int, rounds: int.positive(),
   }),
-  ctf: z.object({ name: z.string(), roundSeconds: positive, pickupRadius: positive, dropLockSeconds: positive, flagStealImpulse: positive, carrierSpeedScale: positive }),
+  ctf: z.object({ name: z.string(), blurb: z.string().min(1), roundSeconds: positive, pickupRadius: positive, dropLockSeconds: positive, flagStealImpulse: positive, carrierSpeedScale: positive }),
   'hot-potato': z.object({
-    name: z.string(), fuseMinSeconds: positive, fuseMaxSeconds: positive, fuseVisibleSeconds: positive, bombPassImpulse: positive,
+    name: z.string(), blurb: z.string().min(1), fuseMinSeconds: positive, fuseMaxSeconds: positive, fuseVisibleSeconds: positive, bombPassImpulse: positive,
     nextBombSeconds: positive, surviveBlastPoints: int, winPoints: int,
   }),
-  sumo: z.object({ name: z.string(), crumbleSeconds: positive, roundSeconds: positive, massScale: positive, damageScale: positive, winPoints: int, rounds: int.positive() }),
-  juggernaut: z.object({ name: z.string(), roundSeconds: positive, massScale: positive, torqueScale: positive, healthScale: positive, wreckPoints: int, killPoints: int }),
-  infection: z.object({ name: z.string(), roundSeconds: positive, infectImpulse: positive, massScale: positive, infectPoints: int, survivePoints: int, lastSurvivorPoints: int }),
-  'wreck-the-world': z.object({ name: z.string(), roundSeconds: positive, comboWindowSeconds: positive, comboStep: positive, comboMax: positive, carWreckValue: int }),
-  'insurance-fraud': z.object({ name: z.string(), roundSeconds: positive, dollarsPerImpulse: positive, speedBonusPerMs: positive, ownFaultScale: z.number().min(0).max(1) }),
+  sumo: z.object({ name: z.string(), blurb: z.string().min(1), crumbleSeconds: positive, roundSeconds: positive, massScale: positive, damageScale: positive, winPoints: int, rounds: int.positive() }),
+  juggernaut: z.object({ name: z.string(), blurb: z.string().min(1), roundSeconds: positive, massScale: positive, torqueScale: positive, healthScale: positive, wreckPoints: int, killPoints: int }),
+  infection: z.object({ name: z.string(), blurb: z.string().min(1), roundSeconds: positive, infectImpulse: positive, massScale: positive, infectPoints: int, survivePoints: int, lastSurvivorPoints: int }),
+  'wreck-the-world': z.object({ name: z.string(), blurb: z.string().min(1), roundSeconds: positive, comboWindowSeconds: positive, comboStep: positive, comboMax: positive, carWreckValue: int }),
+  'insurance-fraud': z.object({ name: z.string(), blurb: z.string().min(1), roundSeconds: positive, dollarsPerImpulse: positive, speedBonusPerMs: positive, ownFaultScale: z.number().min(0).max(1) }),
   taxi: z.object({
-    name: z.string(), roundSeconds: positive, pickupRadius: positive, dropRadius: positive, fare: z.number().min(0), speedBonusMax: z.number().min(0), speedBonusSeconds: positive,
+    name: z.string(), blurb: z.string().min(1), roundSeconds: positive, pickupRadius: positive, dropRadius: positive, fare: z.number().min(0), speedBonusMax: z.number().min(0), speedBonusSeconds: positive,
     passengerEjectImpulse: positive, dropLockSeconds: positive, fareScore: int, minDropDistance: z.number().min(0),
   }),
   /** After any flag/bomb/infection transfer, the new holder can't be claimed again for this long. */
