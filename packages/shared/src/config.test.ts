@@ -52,3 +52,10 @@ describe('ground config', () => {
     expect(maps.suburbia?.terrain).toBeUndefined();
   });
 });
+
+import { MODES, modesConfig } from './index.ts';
+describe('modes', () => {
+  it('every mode has a blurb', () => {
+    for (const m of MODES) expect((modesConfig[m] as { blurb?: string }).blurb?.length ?? 0, m).toBeGreaterThan(10);
+  });
+});
