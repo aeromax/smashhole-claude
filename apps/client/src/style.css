@@ -165,21 +165,43 @@ meter { flex: 1; height: 14px; }
 .online-log li.me { justify-self: end; background: var(--accent); }
 #online-say input { width: 100%; box-sizing: border-box; }
 
-/* ---- Car gallery ------------------------------------------------------------ */
-#gallery { position: fixed; inset: 0; margin: auto; z-index: 70; width: min(640px, calc(100vw - 24px)); height: fit-content; max-height: calc(100vh - 24px); overflow: auto; backdrop-filter: blur(8px);
-  display: grid; gap: 12px; padding: 22px; border-radius: 16px; background: #0d1016f5; border: 1px solid var(--edge); box-shadow: 0 30px 80px #000a; color: #fff; }
-#gallery h2 { margin: 0; font-size: 26px; font-weight: 900; font-style: italic; text-transform: uppercase; }
-#gallery .stage { display: flex; align-items: center; gap: 8px; }
-#gallery canvas { flex: 1; min-width: 0; width: 100%; aspect-ratio: 56 / 30; border-radius: 12px; background: radial-gradient(ellipse at 50% 70%, #ffffff22, #0000 70%); }
-#gallery .flip { font-size: 32px; padding: 6px 14px; line-height: 1; }
-#gallery h3 { margin: 0; font-size: 22px; }
-#gallery h3 small { font-size: 13px; opacity: 0.6; font-weight: 600; }
-#gallery .blurb { margin: 0; opacity: 0.8; }
-#gallery .card { display: grid; gap: 8px; }
-#gallery .nums { display: flex; gap: 24px; }
-#gallery .nums div { display: grid; }
-#gallery .nums b { font-size: 24px; }
-#gallery .nums span { font-size: 12px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.06em; }
-#gallery .stat { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; font-size: 13px; }
-#gallery .bar { height: 10px; border-radius: 5px; background: #ffffff18; overflow: hidden; }
-#gallery .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+/* ---- Carousel picker (mode / map / car) ------------------------------------- */
+.picker { position: fixed; inset: 0; z-index: 70; display: grid; grid-template-rows: auto 1fr auto auto; gap: clamp(10px, 2vh, 18px);
+  padding: clamp(14px, 3vh, 32px) clamp(14px, 4vw, 56px); color: #fff; overflow: hidden;
+  background: radial-gradient(ellipse at 65% 40%, #2a1d16 0%, #0d1016 60%) , #0d1016; }
+.picker header { position: static; display: flex; align-items: baseline; gap: 16px; border-bottom: 2px solid var(--accent); padding-bottom: 8px; }
+.picker h2 { margin: 0; font-size: clamp(24px, 4vh, 38px); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: 0.02em; }
+.picker .step { font-weight: 800; padding: 2px 10px; border-radius: 4px; background: var(--accent); font-size: 14px; }
+.picker .body { display: grid; grid-template-columns: minmax(240px, 30%) 1fr; gap: clamp(14px, 3vw, 40px); min-height: 0; }
+.picker .info { display: flex; flex-direction: column; gap: 12px; justify-content: center; min-width: 0; }
+.picker h3 { margin: 0; font-size: clamp(30px, 6vh, 60px); line-height: 0.95; font-weight: 900; font-style: italic; text-transform: uppercase; overflow-wrap: anywhere; }
+.picker .blurb { margin: 0; font-size: clamp(15px, 2.2vh, 19px); opacity: 0.85; max-width: 42ch; }
+.picker .extra { display: grid; gap: 8px; }
+.picker .extra:empty { display: none; }
+.picker .info > button { align-self: flex-start; min-width: 160px; padding: 12px 22px; font-size: 18px; }
+.picker .stage { position: relative; min-height: 0; display: grid; place-items: center; touch-action: pan-y; }
+.picker .stage canvas { width: 100%; height: 100%; object-fit: contain; background: radial-gradient(ellipse at 50% 72%, #ffffff26, #0000 65%); }
+.picker .art { position: relative; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 60px #000c;
+  background: linear-gradient(135deg, #3a2316, #12161e); display: grid; place-items: center; }
+.picker .art .fallback { font-size: clamp(28px, 6vw, 72px); font-weight: 900; font-style: italic; text-transform: uppercase; opacity: 0.25; text-align: center; padding: 20px; }
+.picker .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picker .strip { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.picker .flip { font-size: 28px; padding: 14px; line-height: 1; align-self: stretch; }
+.picker .thumbs { flex: 1; display: flex; align-items: flex-start; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 2px; }
+.picker .thumb { flex: 0 0 clamp(110px, 13vw, 170px); aspect-ratio: 16 / 10; position: relative; padding: 0; overflow: hidden; border-radius: 6px;
+  background: linear-gradient(135deg, #3a2316, #12161e); border: 2px solid var(--edge); opacity: 0.7; font-weight: 700; }
+.picker .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picker .thumb span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 6px; font-size: 12px; text-align: left; text-transform: uppercase; background: linear-gradient(#0000, #000d); }
+.picker .thumb[aria-pressed=true] { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.picker footer { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.picker footer > * { padding: 6px 10px; }
+.picker footer span { opacity: 0.75; }
+.picker kbd { display: inline-block; min-width: 1.4em; padding: 1px 6px; margin-right: 6px; border-radius: 4px; background: var(--accent); color: #fff; font: 800 11px system-ui, sans-serif; text-align: center; }
+.picker .nums { display: flex; gap: 24px; }
+.picker .nums div { display: grid; }
+.picker .nums b { font-size: 24px; }
+.picker .nums span { font-size: 12px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.06em; }
+.picker .stat { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; font-size: 13px; }
+.picker .bar { height: 10px; border-radius: 5px; background: #ffffff18; overflow: hidden; }
+.picker .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+@media (max-width: 720px) { .picker .body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .picker .info { justify-content: flex-start; } }

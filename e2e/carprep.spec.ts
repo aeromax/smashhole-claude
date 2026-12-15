@@ -11,9 +11,9 @@ async function pickInGame(page: Page, id: string, name: string) {
   await page.waitForFunction(() => !!(window as unknown as { __smashhole?: { car?: unknown } }).__smashhole?.car);
   // The garage gallery: flip to the car, then choose it.
   await page.getByRole('button', { name: /· change/ }).click();
-  const gallery = page.getByRole('dialog', { name: 'Choose your car' });
-  for (let n = 0; n < 30 && !(await gallery.locator('.card h3').textContent())?.startsWith(name); n++) await gallery.getByRole('button', { name: 'Next car' }).click();
-  await gallery.getByRole('button', { name: 'Choose this car' }).click();
+  const gallery = page.getByRole('dialog', { name: 'Choose car' });
+  for (let n = 0; n < 30 && !(await gallery.locator('.info h3').textContent())?.startsWith(name); n++) await gallery.getByRole('button', { name: 'Next' }).click();
+  await gallery.getByRole('button', { name: 'Select' }).first().click();
   await page.waitForFunction(`window.__smashhole.car.def.id === '${id}'`, null, { timeout: 10_000 });
 }
 
