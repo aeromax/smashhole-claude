@@ -835,7 +835,8 @@ renderer.setAnimationLoop((now) => {
     const warn = st?.mode === 'sumo' && st.phase === 'playing' && st.objTimer < 5 ? mapView.rings[ringsStanding - 1] : undefined;
     for (const r of mapView.rings) (r.material as THREE.MeshStandardMaterial).emissive.set(r === warn && Math.sin(now / 90) > 0 ? 0x801000 : 0x000000);
   }
-  if (mine && car && mine.life !== car.life) spawnLocal(mine.life);
+  // Wait for the room's map: the first frame after a map change only builds its view, and spawning then uses the old map's spawns.
+  if (mine && car && mine.life !== car.life && (!st?.mapId || st.mapId === map.id)) spawnLocal(mine.life);
   if (car && !car.wrecked) car.vehicle.setScales(...scalesFor(me));
   if (!room && car?.wrecked) {
     if (offlineRespawn < 0) offlineRespawn = modesConfig['free-roam'].respawnSeconds;

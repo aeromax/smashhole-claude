@@ -39,7 +39,7 @@ export class CarCamera {
       else cam.position.lerp(this.target, 1 - Math.exp(-c.lag * dt));
       this.snapped = true;
       this.lastLookBack = lookBack;
-      cam.position.y = Math.max(cam.position.y, 0.5);
+      cam.position.y = Math.max(cam.position.y, car.position.y + 0.5);
       cam.up.set(0, 1, 0);
       this.look.copy(car.position).setY(car.position.y + c.lookHeight * size);
       cam.lookAt(this.look);
