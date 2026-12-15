@@ -20,8 +20,12 @@ let page: Page;
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   await page.goto('/?quality=low');
-  await page.getByRole('button', { name: 'Free drive' }).click();
-  await page.getByLabel('Map').selectOption('quarry-pit', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Single player' }).click();
+  await page.keyboard.press('Enter'); // Free Roam is first
+  const h3 = page.locator('.picker .info h3');
+  for (let n = 0; n < 12 && (await h3.textContent()) !== 'Quarry Pit'; n++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter'); // map
+  await page.keyboard.press('Enter'); // car
   await page.waitForFunction(() => window.__smashhole?.map?.id === 'quarry-pit' && !!window.__smashhole.car && !window.__smashhole.car.wrecked, null, { timeout: 30000 });
   await page.waitForTimeout(1500);
 });
