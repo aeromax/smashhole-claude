@@ -85,7 +85,7 @@ export function initSettings(hooks: SettingsHooks) {
       capturing = undefined; render();
       return;
     }
-    if (e.code === 'Escape' && !(e.target instanceof HTMLElement && e.target.matches('input[type=text], input[type=password]'))) { e.preventDefault(); open(!!el.hidden); }
+    if (e.code === 'Escape' && !document.querySelector('.picker') && !(e.target instanceof HTMLElement && e.target.matches('input[type=text], input[type=password]'))) { e.preventDefault(); open(!!el.hidden); }
   }, true);
   $('#settings-btn').addEventListener('click', (e) => { open(!!el.hidden); (e.currentTarget as HTMLElement).blur(); });
   return { render, get open() { return !el.hidden; } };

@@ -36,6 +36,7 @@ test('Single player: mode, map, car, then a match with bots', async ({ page }) =
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Choose map' })).toBeVisible();
   await expect(page.locator('.picker .info h3')).toHaveText('The Pit');
+  await expect(page.locator('#settings')).toBeHidden(); // Esc belongs to the picker, not Settings
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => { const s = window.__smashhole?.room?.state as unknown as { phase: string; mode: string; players: Map<string, unknown> } | undefined; return s?.phase === 'playing' && s.mode === 'derby' && s.players.size === 6; }, null, { timeout: 60_000 });
