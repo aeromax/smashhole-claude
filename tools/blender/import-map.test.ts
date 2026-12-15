@@ -31,3 +31,9 @@ test('unknown prop types are rejected', async () => {
   doc.getRoot().listNodes().find((n) => n.getName().startsWith('PROP.fence'))!.setName('PROP.fense.00');
   expect(() => convert(doc, 'template')).toThrow(/no prop type "fense"/);
 });
+
+test('cone props import', async () => {
+  const doc = await new NodeIO().read(new URL('map-template.glb', import.meta.url).pathname);
+  doc.getRoot().listNodes().find((n) => n.getName().startsWith('PROP.fence'))!.setName('PROP.cone.00');
+  expect(convert(doc, 'template').map.props.filter((p) => p.type === 'cone')).toHaveLength(1);
+});

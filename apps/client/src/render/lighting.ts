@@ -16,7 +16,7 @@ export function lightProfile(id: string) {
     ...preset, rotation: THREE.MathUtils.degToRad(preset.azimuth) - heading,
     direction: new THREE.Vector3(Math.cos(el) * Math.cos(heading), Math.sin(el), Math.cos(el) * Math.sin(heading)),
     fog: mall ? 0x94a0ac : warm ? 0xc4b39e : quarry ? 0xc6b198 : id === 'stunt-quarry' ? 0xb6b7b5 : 0xc5d6df,
-    near: mall ? 16 : quarry ? 25 : 55, far: mall ? 145 : quarry ? 246 : id === 'stunt-quarry' ? 690 : warm ? 425 : 385,
+    near: mall ? 16 : quarry ? 60 : 55, far: mall ? 145 : quarry ? 520 : id === 'stunt-quarry' ? 690 : warm ? 425 : 385,
     fill: mall ? .44 : warm ? .54 : .65,
     probe: mall ? new THREE.Vector3(-28, 1.6, 4) : new THREE.Vector3(0, 3.5, 6),
   };

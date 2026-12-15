@@ -220,7 +220,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
 
     // Bot tokens: only the host, over its own connection, can get one; each lets exactly one bot join, within a few seconds.
     this.onMessage(MSG.botToken, (client) => {
-      if (!this.allow(client, MSG.botToken) || client.sessionId !== this.state.hostId) return;
+      if (!this.allow(client, MSG.botToken) || client.sessionId !== this.state.hostId || maps[this.state.mapId]?.bots === false) return;
       const now = Date.now();
       for (const [t, v] of this.botTokens) if (v.until < now) this.botTokens.delete(t);
       const token = randomBytes(16).toString('hex');
@@ -280,6 +280,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
       const t = typeof options?.botToken === 'string' ? this.botTokens.get(options.botToken) : undefined;
       if (t) this.botTokens.delete(options!.botToken!); // single use, even when the rest of the check fails
       if (!t || t.host !== bot || t.until < Date.now() || bot !== this.state.hostId || !this.clients.some((c) => c.sessionId === bot)) throw new Error('Only the host can add bots');
+      if (maps[this.state.mapId]?.bots === false) throw new Error('No bots on this map');
     }
     const used = new Set([...this.state.players.values()].map((p) => p.slot));
     const slot = [...Array(serverConfig.maxPlayers).keys()].find((i) => !used.has(i)) ?? 0;
@@ -311,6 +312,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
 
   onReconnect(client: Client) {
     const p = this.state.players.get(client.sessionId);
+    if (!p) { client.leave(CloseCode.CONSENTED); return; } // its seat went (a bot on a map that bans bots)
     if (p) p.connected = true;
     client.send(MSG.impactLog, Object.fromEntries(this.impactLog));
     client.send(MSG.props, this.props.snapshot());
@@ -453,6 +455,7 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.state.round = 0;
     this.state.rounds = roundsFor(mode);
     this.state.mapId = maps[this.lobbyMap]!.modes.includes(mode) ? this.lobbyMap : mapForMode(mode);
+    this.dropBotsIfBanned();
     for (const p of this.state.players.values()) { p.score = 0; p.wrecks = 0; p.deaths = 0; }
     this.comedy.reset();
     this.lastResults = null;
@@ -511,10 +514,20 @@ export class MatchRoom extends Room<{ state: MatchState }> {
     this.ctx.emit({ type: 'roundStart', round: this.state.round });
   }
 
+  /** Maps with `bots: false` send every computer driver home: they'd only drive off the edges. */
+  private dropBotsIfBanned() {
+    if (maps[this.state.mapId]?.bots !== false) return;
+    this.botTokens.clear();
+    for (const c of this.botClients()) c.leave(CloseCode.CONSENTED);
+    // Bots that dropped are off `clients` while their seat is held: free the seat too (onReconnect turns them away).
+    for (const [id, p] of this.state.players) if (p.bot && !p.connected) this.state.players.delete(id);
+  }
+
   private backToLobby() {
     this.mode = new FreeRoam(this.ctx);
     this.state.mode = 'free-roam';
     this.state.mapId = this.lobbyMap;
+    this.dropBotsIfBanned();
     this.groundWaiting.clear();
     this.restorePicks();
     this.resetProps();

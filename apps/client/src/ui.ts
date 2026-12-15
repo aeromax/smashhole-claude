@@ -93,7 +93,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     ${host ? `<h3>Host</h3><div class="row">${mapPick}</div>
       <div class="row"><select data-act="mode" aria-label="Game mode">${MODES.filter((m) => m !== 'free-roam').map((m) => `<option value="${m}">${esc(modeName(m))}</option>`).join('')}</select>
       <button data-act="start">Start</button></div>
-      <div class="row"><button class="ghost" data-act="add-bot"${st.players.size >= 8 ? ' disabled' : ''}>Add bot</button>
+      <div class="row"><button class="ghost" data-act="add-bot"${st.players.size >= 8 || maps[st.mapId]?.bots === false ? ' disabled' : ''}>Add bot</button>
       <button class="ghost" data-act="remove-bot"${[...st.players.values()].some((p) => p.bot === me) ? '' : ' disabled'}>Remove bot</button></div>` : '<p style="margin:0;opacity:.7">Waiting for the host to start. Drive around and break stuff.</p>'}
     <h3>Filth level</h3>
     ${host ? `<select data-act="filth" aria-label="Filth level">${(['mild', 'crude', 'filthy'] as const).map((r) => `<option value="${r}"${st.filth === r ? ' selected' : ''}>${r}</option>`).join('')}</select>`
