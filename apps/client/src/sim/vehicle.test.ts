@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cars, maps, physicsConfig } from '@smashhole/shared';
+import { maps, physicsConfig } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
 import { NO_INPUT, Vehicle, rotate, type DriveInput } from './vehicle.ts';
 import { autoShift, torqueAt } from './drivetrain.ts';
 
-const car = cars['placeholder-sedan'];
+const car = placeholderCar;
 const map = { ...maps['the-pit']!, terrain: undefined }; // flat static floor: the vehicle without deformable ground
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;

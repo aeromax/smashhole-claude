@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cars, groundConfig, maps, MapDefSchema, physicsConfig, type ImpactEvent } from '@smashhole/shared';
+import { groundConfig, maps, MapDefSchema, physicsConfig, type ImpactEvent } from '@smashhole/shared';
+import { placeholderCar } from './testCar';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
 import { applyCrater, createGrid, heightAt } from './sim/ground.ts';
 import { RemoteContacts, type CarContact } from './sim/groundContacts.ts';
@@ -84,10 +85,10 @@ describe('GroundRuntime', () => {
 
   // Just the parts of a Car that impact() and landing() read: a remote car parked at (-8, 0, -8).
   const fakeCar = (vy = 0) => ({
-    life: 2, scale: 1, remote: true, def: cars['placeholder-sedan'], simDef: cars['placeholder-sedan'], root: { position: new THREE.Vector3(-8, 0, -8) },
+    life: 2, scale: 1, remote: true, def: placeholderCar, simDef: placeholderCar, root: { position: new THREE.Vector3(-8, 0, -8) },
     remotePose: {
       pos: [-8, 0.5, -8], rot: [0, 0, 0, 1], vel: [0, vy, 0], steer: 0, throttle: 0, brake: 0, rpm: 0, wheelSpin: [], stale: false,
-      suspension: cars['placeholder-sedan'].wheels.map((w) => ({ ...cars['placeholder-sedan'].suspension, ...w.suspension }).restLength - 0.05),
+      suspension: placeholderCar.wheels.map((w) => ({ ...placeholderCar.suspension, ...w.suspension }).restLength - 0.05),
     },
     localToWorld: (p: number[]) => new THREE.Vector3(-8 + p[0]!, p[1]!, -8 + p[2]!),
   }) as unknown as Car;
@@ -110,7 +111,7 @@ describe('GroundRuntime', () => {
 
   it('a Tiny Cars car touches, loads and tracks like its scaled physics car', () => {
     const { ground } = setup();
-    const sedan = cars['placeholder-sedan'], tiny = scaleCarDef(sedan, 0.4);
+    const sedan = placeholderCar, tiny = scaleCarDef(sedan, 0.4);
     const rest = (i: number) => ({ ...tiny.suspension, ...tiny.wheels[i]!.suspension }).restLength;
     const car = (compression: number) => {
       const c = fakeCar();

@@ -12,6 +12,8 @@ export interface SettingsHooks {
   setQuality(q: 'auto' | QualityName): void;
   /** What the renderer is using right now, for the "Auto (now High)" label. */
   currentQuality(): QualityName;
+  /** Esc with the Settings panel closed (in a game: asks about going back to the main menu). */
+  escape(): void;
   /** Mic test, only offered once voice is connected. */
   micTest?: { available(): boolean; active(): boolean; toggle(): void };
 }
@@ -22,7 +24,7 @@ export const currentUnits = () => units;
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
-/** The Settings panel: graphics preset, units, the four audio bus volumes, key rebinding, mic test. Esc or the gear toggles it. */
+/** The Settings panel: graphics preset, units, the four audio bus volumes, key rebinding, mic test. The gear toggles it; Esc closes it. */
 export function initSettings(hooks: SettingsHooks) {
   const el = $('#settings');
   const settings = loadSettings();
@@ -85,7 +87,10 @@ export function initSettings(hooks: SettingsHooks) {
       capturing = undefined; render();
       return;
     }
-    if (e.code === 'Escape' && !document.querySelector('.picker') && !(e.target instanceof HTMLElement && e.target.matches('input[type=text], input[type=password]'))) { e.preventDefault(); open(!!el.hidden); }
+    if (e.code === 'Escape' && !document.querySelector('.picker') && !(e.target instanceof HTMLElement && e.target.matches('input[type=text], input[type=password]'))) {
+      e.preventDefault();
+      if (el.hidden) hooks.escape(); else open(false);
+    }
   }, true);
   $('#settings-btn').addEventListener('click', (e) => { open(!!el.hidden); (e.currentTarget as HTMLElement).blur(); });
   return { render, get open() { return !el.hidden; } };

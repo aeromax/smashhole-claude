@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImpactEvent } from '@smashhole/shared';
-import { cars, groundConfig, maps, MapDefSchema } from '@smashhole/shared';
+import { groundConfig, maps, MapDefSchema } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { driveSlip } from './groundContacts.ts';
 import { CraterGate, craterSize, landingCrater, applyCrater, applyWheel, createGrid, decodeGround, encodeGround, gripAt, heightAt, surfaceAt, resetGrid, tileIndex, type Grid, type WheelContact } from './ground.ts';
 
@@ -141,7 +142,7 @@ describe('ground grid', () => {
 });
 
 describe('rolling, settling and spinning (sedan wheel, 60 Hz)', () => {
-  const sedan = cars['placeholder-sedan'], dt = 1 / 60;
+  const sedan = placeholderCar, dt = 1 / 60;
   const real = (o: Partial<WheelContact>) => wheel({ load: (sedan.mass * 9.81) / sedan.wheels.length, length: sedan.wheels[0]!.radius, width: 0.25, ...o });
   /** One pass along +Z through (x, z0 + 2) at a steady speed. */
   const pass = (g: Grid, speed: number, x = 0, z0 = -2) => { for (let z = z0; z <= z0 + 4; z += speed * dt) applyWheel(g, real({ x, z, speed }), new Set()); };

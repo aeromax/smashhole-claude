@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CarDefSchema, botsConfig, maps, physicsConfig } from '@smashhole/shared';
@@ -9,7 +9,7 @@ import { Vehicle, rotate } from './vehicle.ts';
 
 const map = maps['the-pit']!;
 const carsDir = new URL('../../../../content/cars/', import.meta.url);
-const defs = readdirSync(carsDir).map((d) => CarDefSchema.parse(JSON.parse(readFileSync(new URL(`${d}/car.json`, carsDir), 'utf8'))));
+const defs = readdirSync(carsDir).filter((d) => existsSync(new URL(`${d}/car.json`, carsDir))).map((d) => CarDefSchema.parse(JSON.parse(readFileSync(new URL(`${d}/car.json`, carsDir), 'utf8'))));
 const dt = 1 / physicsConfig.fixedHz;
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });

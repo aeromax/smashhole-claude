@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cars } from '@smashhole/shared';
+import {  } from '@smashhole/shared';
+import { placeholderCar } from './testCar';
 import { carStats } from './carStats.ts';
 
 describe('carStats', () => {
   it('gives peak horsepower, mass, and bars scaled to the best car', () => {
-    const base = cars['placeholder-sedan'];
+    const base = placeholderCar;
     const tank = { ...base, id: 'tank', mass: base.mass * 4, toughness: base.toughness * 3 };
     const s = carStats([base, tank]);
     expect(s.get(base.id)!.hp).toBeGreaterThan(50);

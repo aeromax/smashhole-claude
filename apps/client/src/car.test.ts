@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { cars, maps, physicsConfig, type CarDef } from '@smashhole/shared';
+import { maps, physicsConfig, type CarDef } from '@smashhole/shared';
+import { placeholderCar } from './testCar';
 import { assetFromScene, type CarAsset } from './carAsset.ts';
 import { SAG, autoOrient, autoSplit, autoTag, buildCar, defaultSettings, importScene } from './admin/prep.ts';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './sim/world.ts';
@@ -37,7 +38,7 @@ function setup(which: 'placeholder' | 'prepped' = 'placeholder') {
   const ctx: GameCtx = { R, world, scene, effects: stubEffects, audio: stubAudio, debris: new Debris(world, scene) };
   const car = which === 'prepped'
     ? new Car(ctx, prepped.def, { position: [-20, 0.8, 15], yaw: 0 }, { asset: prepped.asset })
-    : new Car(ctx, cars['placeholder-sedan'], { position: [-20, 0.8, 15], yaw: 0 });
+    : new Car(ctx, placeholderCar, { position: [-20, 0.8, 15], yaw: 0 });
   const queue = new R.EventQueue(true);
   /** Launch into the north wall at `kph` and feed the biggest contact through the real impact path. */
   const ram = (kph: number) => {

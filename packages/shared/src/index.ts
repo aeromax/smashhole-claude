@@ -13,7 +13,6 @@ import killfeedJson from '../../../content/packs/killfeed.json' with { type: 'js
 import tauntsJson from '../../../content/packs/taunts.json' with { type: 'json' };
 import voiceJson from '../../../content/config/voice.json' with { type: 'json' };
 import audioJson from '../../../content/config/audio.json' with { type: 'json' };
-import sedanJson from '../../../content/cars/placeholder-sedan/car.json' with { type: 'json' };
 import thePitJson from '../../../content/maps/the-pit/map.json' with { type: 'json' };
 import thePlateJson from '../../../content/maps/the-plate/map.json' with { type: 'json' };
 import suburbiaJson from '../../../content/maps/suburbia/map.json' with { type: 'json' };
@@ -33,7 +32,7 @@ import airportSchonefeldJson from '../../../content/maps/airport-schonefeld/map.
 import { PropsConfigSchema } from './props.ts';
 import { GameNamesSchema, ServerConfigSchema, parseConfig } from './config.ts';
 import {
-  BotsConfigSchema, AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GroundConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, CarDefSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
+  BotsConfigSchema, AudioConfigSchema, VoiceConfigSchema, ClaimsPackSchema, AnnouncerPackSchema, AwardsPackSchema, JokesPackSchema, ComedyConfigSchema, MutatorsConfigSchema, type MapDef, KillfeedPackSchema, TauntsPackSchema, DamageConfigSchema, GroundConfigSchema, GraphicsConfigSchema, ModesConfigSchema, NetConfigSchema, CameraConfigSchema, ControlsConfigSchema, MapDefSchema, PhysicsConfigSchema,
 } from './schemas.ts';
 
 export * from './config.ts';
@@ -59,10 +58,8 @@ export const mutatorsConfig = parseConfig('mutators.json', MutatorsConfigSchema,
 export const botsConfig = parseConfig('bots.json', BotsConfigSchema, botsJson);
 export const propsConfig = parseConfig('props.json', PropsConfigSchema, propsJson);
 
-/** The garage's default pick; published cars come from the server's /api/cars manifest. */
-export const DEFAULT_CAR = 'sedan';
-// The box-built placeholder stays bundled: headless tests drive it, and it is the fallback if the manifest fails.
-export const cars = { 'placeholder-sedan': parseConfig('cars/placeholder-sedan/car.json', CarDefSchema, sedanJson) };
+/** The garage's default pick. Cars come from the server's /api/cars manifest. */
+export const DEFAULT_CAR = 'giulia';
 export const maps: Record<string, MapDef> = {
   'the-pit': parseConfig('maps/the-pit/map.json', MapDefSchema, thePitJson),
   'the-plate': parseConfig('maps/the-plate/map.json', MapDefSchema, thePlateJson),

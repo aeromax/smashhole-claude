@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Room } from '@colyseus/sdk';
 import {
-  DEFAULT_CAR, LOBBY_MAP, MSG, botsConfig, cars, serverConfig, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
+  DEFAULT_CAR, LOBBY_MAP, MSG, botsConfig, serverConfig, comedyConfig, mutatorsConfig, damageConfig as D, decodePropStates, decodeSnapshot, encodeSnapshot, graphicsConfig, maps, modesConfig, names, netConfig, packs, physicsConfig, pickLine, propsConfig,
   type FxMsg, type ModeId, type GameEvent, type ImpactEvent, type MutatorId, type ResultsMsg, type MapDef, type PropBrokenMsg, type PropOwnerMsg, type PropsSnapshot, type Role,
 } from '@smashhole/shared';
 import { buildMapView, createScene, createRenderer, ringChunks } from './render/arena.ts';
@@ -65,8 +65,8 @@ const [R, garage, propAssets] = await Promise.all([
   loadGarage(endpoint, (d, t) => progress('cars', t ? d / t : 1)).then((g) => { progress('cars', 1); return g; }),
   loadPropAssets().then((a) => { progress('props', 1); return a; }),
 ]);
-/** A player's car from the garage: their pick, else the default, else the bundled placeholder. */
-const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? (id === me ? localStorage.getItem('car') ?? '' : '')) ?? garage.get(DEFAULT_CAR) ?? { def: cars['placeholder-sedan'] };
+/** A player's car from the garage: their pick, else the default, else any car in the garage. */
+const carFor = (id: string) => garage.get(state()?.players.get(id)?.car ?? (id === me ? localStorage.getItem('car') ?? '' : '')) ?? garage.get(DEFAULT_CAR) ?? [...garage.values()][0]!;
 const garageList = [...garage.values()].map(({ def }) => ({ id: def.id, name: def.name, blurb: def.blurb })).sort((a, b) => a.name.localeCompare(b.name));
 const world = createWorld(R, physicsConfig);
 const audio = new GameAudio(endpoint);
@@ -515,6 +515,11 @@ const lobby: ui.LobbyHandlers = {
   },
 };
 
+// Esc in a game asks before going back to the main menu (Esc again or "No" keeps playing).
+const leaveBox = $<HTMLElement>('#leave-confirm');
+$('#leave-yes').onclick = () => { leaveBox.hidden = true; lobby.leave(); };
+$('#leave-no').onclick = () => { leaveBox.hidden = true; };
+
 type SoloPick = { mode: ModeId; map: string; car: string };
 const menuArt = import.meta.glob('../../../content/graphics/menu/*/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const art = (kind: 'modes' | 'maps', id: string): string | undefined => menuArt[`../../../content/graphics/menu/${kind}/${id}.webp`];
@@ -614,6 +619,7 @@ const voiceWorld: VoiceWorld = {
 };
 
 initSettings({
+  escape: () => { if (room) leaveBox.hidden = !leaveBox.hidden; },
   setVolume: (bus, v) => audio.setVolume(bus, v),
   setQuality: (q) => composer.choose(q),
   currentQuality: () => composer.quality,

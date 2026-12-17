@@ -64,10 +64,10 @@ const muteBtn = (v: VoiceView | undefined, id: string, me: string) => (!v?.enabl
 
 export interface GarageEntry { id: string; name: string; blurb: string }
 
-/** `solo`: Single player — just your car, the map and a way back to the menu. */
+/** Multiplayer pre-match panel. Single player has none: car, paint and map are picked before the drive, and Esc leaves. */
 export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHandlers, garage: GarageEntry[], v?: VoiceView, solo = false) {
   const el = $('#lobby');
-  el.hidden = st.phase !== 'lobby';
+  el.hidden = st.phase !== 'lobby' || solo;
   if (el.hidden) return;
   const mine = st.players.get(me);
   const host = st.hostId === me;
@@ -78,7 +78,7 @@ export function renderLobby(st: MatchView, me: string, code: string, h: LobbyHan
     <p style="margin:0;opacity:.7;font-size:12px">${esc(garage.find((c) => c.id === mine?.car)?.blurb ?? '')}</p>
     <h3>Paint</h3>
     <div class="swatches">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" aria-label="Paint ${c}" aria-pressed="${mine?.color === c}"></button>`).join('')}</div>`;
-  const html = solo ? `<h3>Map</h3>${mapPick}${garageHtml}<button class="ghost" data-act="leave">Main menu</button>` : `
+  const html = `
     <div class="code"><div><h3>Room code</h3><strong>${esc(code)}</strong></div><button class="ghost" data-act="copy">Copy link</button></div>
     <h3>Drivers (${st.players.size}/8)</h3>
     <ul>${sorted(st).map(([id, p]) => `<li><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.nickname)}${id === me ? ' (you)' : ''}</span>
