@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cars } from '@smashhole/shared';
+import {  } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { scaleCarDef } from './scale.ts';
 
 describe('scaleCarDef (Tiny Cars)', () => {
-  const def = cars['placeholder-sedan'];
+  const def = placeholderCar;
   it('scales lengths by s and mass by s^3, and leaves 1 alone', () => {
     expect(scaleCarDef(def, 1)).toBe(def);
     const t = scaleCarDef(def, 0.4);

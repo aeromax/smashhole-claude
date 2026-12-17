@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cars, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { buildMapPhysics, createWorld, initRapier, type Rapier, type RAPIER } from './world.ts';
 import { applyCrater, createGrid, tileIndex } from './ground.ts';
 import { GroundPhysics } from './groundPhysics.ts';
@@ -82,7 +83,7 @@ describe('ground physics', () => {
 
   it('a resting car stays put while its tile rebuilds', () => {
     const { world, grid, ground } = setup();
-    const v = new Vehicle(R, world, cars['placeholder-sedan'], physicsConfig, { position: [-8, 1, -8], yaw: 0 });
+    const v = new Vehicle(R, world, placeholderCar, physicsConfig, { position: [-8, 1, -8], yaw: 0 });
     const dt = 1 / physicsConfig.fixedHz;
     for (let i = 0; i < 120; i++) { v.step(NO_INPUT, dt); world.step(); }
     const y0 = v.position[1];

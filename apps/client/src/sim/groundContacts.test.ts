@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cars, CarDefSchema, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { CarDefSchema, groundConfig, maps, MapDefSchema, physicsConfig } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { buildMapPhysics, createWorld, initRapier, type Rapier } from './world.ts';
 import type { CarContact } from './groundContacts.ts';
 import { createGrid, gripAt } from './ground.ts';
@@ -13,7 +14,7 @@ import type { Pose } from '../net/interp.ts';
 let R: Rapier;
 beforeAll(async () => { R = await initRapier(); });
 const dt = 1 / physicsConfig.fixedHz;
-const sedan = cars['placeholder-sedan'];
+const sedan = placeholderCar;
 
 describe('slipLong', () => {
   it('is spin over ground speed', () => {
@@ -68,7 +69,7 @@ describe('wheelGrip', () => {
 
 describe('mud escape', () => {
   const carsDir = new URL('../../../../content/cars/', import.meta.url);
-  const roster = readdirSync(carsDir).filter((d) => !d.startsWith('.')).map((d) => CarDefSchema.parse(JSON.parse(readFileSync(new URL(`${d}/car.json`, carsDir), 'utf8'))));
+  const roster = readdirSync(carsDir).filter((d) => existsSync(new URL(`${d}/car.json`, carsDir))).map((d) => CarDefSchema.parse(JSON.parse(readFileSync(new URL(`${d}/car.json`, carsDir), 'utf8'))));
   const weakest = roster.reduce((a, b) => (horsepower(a) / a.mass <= horsepower(b) / b.mass ? a : b));
   it(`the weakest car (${weakest.id}) drives out of full-depth mud on throttle alone`, () => {
     const pit = maps['the-pit']!;

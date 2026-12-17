@@ -205,3 +205,9 @@ meter { flex: 1; height: 14px; }
 .picker .bar { height: 10px; border-radius: 5px; background: #ffffff18; overflow: hidden; }
 .picker .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
 @media (max-width: 720px) { .picker .body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .picker .info { justify-content: flex-start; } }
+
+#leave-confirm { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #0008; }
+#leave-confirm[hidden] { display: none; }
+#leave-confirm .box { display: grid; gap: 18px; width: min(420px, calc(100vw - 32px)); padding: 28px; border-radius: 16px; background: var(--panel); border: 1px solid var(--edge); color: #fff; }
+#leave-confirm p { margin: 0; font-size: 22px; font-weight: 800; }
+#leave-confirm .btns { display: flex; flex-wrap: wrap; gap: 10px; }

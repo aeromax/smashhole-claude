@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CarDefSchema, cars, type CarDef } from '@smashhole/shared';
+import { CarDefSchema, type CarDef } from '@smashhole/shared';
 
 /** A Car Prep model: per part/wheel node, one geometry in car space (Float32, so it can be dented) and its material(s). */
 export interface CarAsset { nodes: Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }> }
@@ -54,9 +54,9 @@ export async function parseCarAsset(glb: ArrayBuffer, def: CarDef) {
   return assetFromScene((await loader.parseAsync(glb, '')).scene, def);
 }
 
-/** Every car the server offers, models loaded. The bundled box car is always there as a fallback. */
+/** Every car the server offers, models loaded. */
 export async function loadGarage(endpoint: string, onProgress?: (done: number, total: number) => void): Promise<Map<string, GarageCar>> {
-  const garage = new Map<string, GarageCar>(Object.values(cars).map((def) => [def.id, { def }]));
+  const garage = new Map<string, GarageCar>();
   try {
     const list = await (await fetch(`${endpoint}/api/cars`)).json() as { def: unknown; v: number }[];
     let done = 0;
@@ -68,6 +68,6 @@ export async function loadGarage(endpoint: string, onProgress?: (done: number, t
       } catch (e) { console.warn('Skipping a car that failed to load', e); }
       onProgress?.(++done, list.length);
     }));
-  } catch (e) { console.warn('Car manifest unavailable; only the placeholder car', e); }
+  } catch (e) { console.warn('Car manifest unavailable; no cars can load', e); }
   return garage;
 }

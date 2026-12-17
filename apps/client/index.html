@@ -66,8 +66,14 @@
       <pre id="debug" hidden></pre>
     </div>
     <p id="netstate" role="alert" hidden></p>
-    <button id="settings-btn" class="ghost" aria-label="Settings" title="Settings (Esc)">⚙</button>
+    <button id="settings-btn" class="ghost" aria-label="Settings" title="Settings">⚙</button>
     <aside id="settings" hidden></aside>
+    <div id="leave-confirm" role="alertdialog" aria-labelledby="leave-q" hidden>
+      <div class="box">
+        <p id="leave-q">Back to main menu?</p>
+        <div class="btns"><button type="button" id="leave-yes">Yes, I suck.</button><button type="button" id="leave-no" class="ghost">No, continue the pain!</button></div>
+      </div>
+    </div>
     <aside id="lobby" hidden></aside>
     <button id="online-btn" class="ghost" hidden></button>
     <aside id="online" hidden aria-label="Online players">

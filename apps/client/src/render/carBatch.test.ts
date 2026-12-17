@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { cars } from '@smashhole/shared';
+import {  } from '@smashhole/shared';
+import { placeholderCar } from '../testCar';
 import { buildCarView, ownMaterials } from './carView.ts';
 import { batchCar } from './carBatch.ts';
 
 describe('batchCar', () => {
   it('draws the car in a few batches that follow dents, falling parts and broken materials', () => {
-    const view = buildCarView(cars['placeholder-sedan']);
+    const view = buildCarView(placeholderCar);
     const { batches, sync } = batchCar(view);
     expect(batches.length).toBeLessThanOrEqual(8);
     const drawn = () => {

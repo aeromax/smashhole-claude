@@ -226,12 +226,12 @@ describe('Car Prep pipeline', () => {
   });
 
   it('opens a published car for editing and rebuilds the same car from it', async () => {
-    const dir = new URL('../../../../content/cars/muscle/', import.meta.url);
+    const dir = new URL('../../../../content/cars/giulia/', import.meta.url);
     const def = CarDefSchema.parse(JSON.parse(readFileSync(new URL('car.json', dir), 'utf8')));
     const buf = readFileSync(new URL('car.glb', dir));
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
     const { model, settings } = importCar(gltf.scene, def);
-    expect(settings).toMatchObject({ id: 'muscle', hp: peakHp(def.torqueCurve), gearCount: def.gears.length, redlineRpm: def.redlineRpm, mass: def.mass, hullCount: def.colliders.length, paintMaterial: def.paintMaterial, engine: 'front', steerRear: false });
+    expect(settings).toMatchObject({ id: 'giulia', hp: peakHp(def.torqueCurve), gearCount: def.gears.length, redlineRpm: def.redlineRpm, mass: def.mass, hullCount: def.colliders.length, paintMaterial: def.paintMaterial, engine: 'front', steerRear: false });
     const again = buildCar(model, settings).def;
     expect(again.parts.map((p) => p.id).sort()).toEqual(def.parts.map((p) => p.id).sort());
     expect(Math.abs(peakHp(again.torqueCurve) - settings.hp)).toBeLessThanOrEqual(1);
