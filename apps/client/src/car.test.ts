@@ -107,6 +107,78 @@ describe('Car Prep car on its wheels', () => {
   });
 });
 
+/** How far the car's collision shape reaches forward from its origin, car space. */
+function noseZ(car: Car) {
+  let z = -Infinity;
+  for (let i = 0; i < car.vehicle.body.numColliders(); i++) {
+    const c = car.vehicle.body.collider(i), t = c.translationWrtParent()!;
+    const v = c.vertices?.() ?? new Float32Array();
+    if (v.length) for (let k = 2; k < v.length; k += 3) z = Math.max(z, v[k]! + t.z);
+    else z = Math.max(z, c.halfExtents()!.z + t.z);
+  }
+  return z;
+}
+const headOn = (car: Car, x: number, magnitude = 8) => ({ carId: car.id, life: 0, partId: 'body_front', attackerId: null, localPoint: [x, 0.1, noseZ(car)] as [number, number, number], localDir: [0, 0, -1] as [number, number, number], magnitude, impulse: 12000, seed: 7 });
+
+describe.each(['placeholder', 'prepped'] as const)('crumpling, %s car', (which) => {
+  it('hits shorten the collision shape without changing its mass or leaving holes in it', () => {
+    const { car, world, queue } = setup(which);
+    const before = noseZ(car);
+    for (const x of [-0.6, 0.6]) car.applyImpact(headOn(car, x));
+    expect(noseZ(car)).toBe(before); // rebuilt once, after the step
+    car.snapshot();
+    expect(before - noseZ(car)).toBeGreaterThan(0.1);
+    expect(before - noseZ(car)).toBeLessThan(0.41);
+    world.step(queue);
+    expect(car.vehicle.body.mass()).toBeCloseTo(car.def.mass);
+    // Still a solid car: it rests on its wheels, and on its roof without sinking.
+    for (let i = 0; i < 60; i++) { car.vehicle.step(NO_INPUT, dt); world.step(queue); car.snapshot(); }
+    expect(car.vehicle.position[1]).toBeGreaterThan(0.2);
+    car.vehicle.body.setRotation({ x: 0, y: 0, z: 1, w: 0 }, true);
+    car.vehicle.body.setTranslation({ x: -20, y: 1.5, z: 15 }, true);
+    for (let i = 0; i < 90; i++) { car.vehicle.step(NO_INPUT, dt); world.step(queue); }
+    expect(car.vehicle.position[1]).toBeGreaterThan(0.2);
+  });
+
+  it('the same hits crush every copy of the car the same way', () => {
+    const a = setup(which).car, b = setup(which).car;
+    for (const x of [-0.6, 0.2, 0.6]) { const ev = headOn(a, x); a.applyImpact(ev); b.applyImpact(ev); }
+    b.snapshot(); a.snapshot();
+    expect(noseZ(a)).toBe(noseZ(b));
+    expect(a.vehicle.hubs).toEqual(b.vehicle.hubs);
+    expect(a.vehicle.hubs).not.toEqual(a.def.wheels.map((w) => w.position));
+  });
+
+  it('stays buildable however often it is hit', () => {
+    const { car } = setup(which);
+    for (let i = 0; i < 60; i++) {
+      const a = i * 2.4, n: [number, number, number] = [Math.sin(a), 0, Math.cos(a)];
+      car.wrecked = false;
+      car.applyImpact({ ...headOn(car, 0, 12), localPoint: [n[0] * 0.9, 0.2, n[2] * 2], localDir: [-n[0], 0, -n[2]], impulse: 0 });
+      car.snapshot();
+    }
+    expect(noseZ(car)).toBeGreaterThan(1);
+  });
+});
+
+describe('bent wheels', () => {
+  it('pull the car to their side and slow it down', () => {
+    const run = (bend: number) => {
+      const { car, world, queue } = setup();
+      for (let i = 0; i < 60; i++) { car.vehicle.step(NO_INPUT, dt); world.step(queue); }
+      car.vehicle.bend[1] = bend; // front, +x
+      for (let i = 0; i < 150; i++) { car.vehicle.step({ ...NO_INPUT, throttle: 1 }, dt); world.step(queue); }
+      const p = car.vehicle.position;
+      return { x: p[0] + 20, z: p[2] - 15 };
+    };
+    const ok = run(0), bent = run(0.9);
+    expect(Math.abs(ok.x)).toBeLessThan(0.3);
+    expect(bent.x).toBeGreaterThan(0.5);
+    expect(bent.z).toBeLessThan(ok.z);
+    expect(bent.z).toBeGreaterThan(3); // hurt, not immobile
+  });
+});
+
 describe('sprayRate', () => {
   it('is zero on concrete and below the slip threshold, and rises with slip', () => {
     expect(sprayRate(2, 'concrete')).toBe(0);

@@ -1,5 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { groundConfig, type CarDef, type PhysicsConfig, type Surface, type Vec3 } from '@smashhole/shared';
+import { damageConfig as D, groundConfig, type CarDef, type PhysicsConfig, type Surface, type Vec3 } from '@smashhole/shared';
+import { deform, type DeformableMesh, type V3 } from '@smashhole/damage';
 import type { Rapier } from './world.ts';
 import { autoShift, rpmFromSpeed, torqueAt } from './drivetrain.ts';
 import { yawQuat } from './layout.ts';
@@ -33,8 +34,10 @@ export class Vehicle {
   brakeOut = 0;
   /** Engine power multiplier from damage (1 = healthy). */
   power = 1;
-  /** Constant steering offset from bent wheels, radians. */
-  steerBias = 0;
+  /** Per wheel, 0 = straight .. 1 = about to fall off. Bent wheels toe outward, lose grip, drag and sag. Set by the caller. */
+  readonly bend: number[];
+  /** Where each wheel is mounted now; hits push them in. */
+  readonly hubs: Vec3[];
   /** Wrecked cars ignore input. */
   disabled = false;
   /** Mode multipliers (Sumo, Juggernaut, Infection, flag carrier). Set with setScales(). */
@@ -57,9 +60,19 @@ export class Vehicle {
   private readonly cfg: PhysicsConfig;
   /** Half size of all colliders together, for the inertia of a solid box that size. */
   private readonly half: [number, number, number];
+  private readonly R: Rapier;
+  /** Each collider's hull points, crushed by impacts along with the panels. */
+  private readonly hulls: (DeformableMesh & { collider: RAPIER.Collider })[] = [];
+  private readonly hubMesh: DeformableMesh;
+  private crushed = false;
 
   constructor(R: Rapier, world: RAPIER.World, def: CarDef, cfg: PhysicsConfig, spawn: { position: Vec3; yaw: number }) {
+    this.R = R;
     this.world = world;
+    this.bend = def.wheels.map(() => 0);
+    this.hubs = def.wheels.map((w) => [...w.position]);
+    const hubs = new Float32Array(def.wheels.flatMap((w) => w.position));
+    this.hubMesh = { positions: hubs, rest: hubs.slice(), maxCrush: 0 };
     this.def = def;
     this.cfg = cfg;
     this.rpm = def.idleRpm;
@@ -73,7 +86,9 @@ export class Vehicle {
     for (const c of def.colliders) {
       const desc = c.type === 'box' ? R.ColliderDesc.cuboid(...c.halfExtents).setTranslation(...c.offset) : R.ColliderDesc.convexHull(new Float32Array(c.points));
       if (!desc) throw new Error(`${def.id}: collider hull is degenerate`);
-      world.createCollider(desc.setDensity(0).setFriction(0.35).setRestitution(0.1), this.body);
+      const collider = world.createCollider(desc.setDensity(0).setFriction(0.35).setRestitution(0.1), this.body);
+      const rest = new Float32Array(c.type === 'hull' ? c.points : boxCorners(c.halfExtents, c.offset));
+      this.hulls.push({ collider, positions: rest.slice(), rest, maxCrush: 0 });
     }
     this.half = colliderHalfExtents(def);
     this.applyMass();
@@ -160,7 +175,7 @@ export class Vehicle {
 
     // Steering eases toward the target and narrows at speed.
     const maxSteer = (def.maxSteerDeg * Math.PI) / 180 * (1 - (1 - a.highSpeedSteerFactor) * Math.min(1, absSpeed / topSpeed));
-    const steerTarget = -input.steer * maxSteer + this.steerBias;
+    const steerTarget = -input.steer * maxSteer;
     const delta = steerTarget - this.steer;
     this.steer += Math.sign(delta) * Math.min(Math.abs(delta), a.steerSpeed * dt);
 
@@ -169,10 +184,12 @@ export class Vehicle {
       const s = { ...def.suspension, ...w.suspension };
       if (this.lostWheels.has(i)) return;
       c.setWheelEngineForce(i, w.drive ? (this.reversing ? -force : force) : 0);
-      c.setWheelSteering(i, w.steer ? this.steer : 0);
+      const bend = this.bend[i]!, B = D.bentWheel;
+      c.setWheelSteering(i, (w.steer ? this.steer : 0) + wheelToe(w.position, bend));
+      c.setWheelSuspensionRestLength(i, s.restLength * (1 - B.sag * bend));
       const rear = !w.steer;
-      c.setWheelBrake(i, brakeN + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
-      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale * (this.wheelGrip[i] ?? 1));
+      c.setWheelBrake(i, brakeN + B.dragBrake * bend * this.massScale + (input.handbrake && rear ? a.handbrakeForce * this.massScale : 0));
+      c.setWheelFrictionSlip(i, (input.handbrake && rear ? s.frictionSlip * a.handbrakeRearGrip : s.frictionSlip) * this.gripScale * (this.wheelGrip[i] ?? 1) * (1 - B.gripLoss * bend));
     });
     c.updateVehicle(dt);
 
@@ -247,6 +264,38 @@ export class Vehicle {
     this.gear = 0;
   }
 
+  /**
+   * Crush the collision shape and wheel mounts with the same push the panels get. Impact in the physics car's own units
+   * (`scale` x the model). The hulls are rebuilt once, by the next flushCrush().
+   */
+  crush(point: V3, dir: V3, magnitude: number, scale: number) {
+    const fields = crushFields(scale);
+    for (const h of this.hulls) { h.maxCrush = D.crush.maxCollider * scale; for (const f of fields) if (deform(h, point, dir, magnitude, 0, f)) this.crushed = true; }
+    this.hubMesh.maxCrush = D.crush.maxHub * scale;
+    let moved = 0;
+    for (const f of fields) moved += deform(this.hubMesh, point, dir, magnitude, 0, f);
+    if (!moved) return;
+    const p = this.hubMesh.positions;
+    this.hubs.forEach((h, i) => {
+      // In and back, never up: a hub pushed up through the body would leave the car sitting on its belly.
+      h[0] = p[i * 3]!; h[2] = p[i * 3 + 2]!;
+      this.controller.setWheelChassisConnectionPointCs(i, xyz(h));
+    });
+  }
+
+  /** Give Rapier the crushed hulls. Once per step however many hits landed (a late joiner replays hundreds at once). */
+  flushCrush() {
+    if (!this.crushed) return;
+    this.crushed = false;
+    for (const h of this.hulls) {
+      // A hull squashed flat can't be built: keep the last good shape.
+      const desc = this.R.ColliderDesc.convexHull(h.positions);
+      if (!desc) continue;
+      if (h.collider.shape.type === this.R.ShapeType.Cuboid) h.collider.setTranslationWrtParent({ x: 0, y: 0, z: 0 }); // its corners carry the offset
+      h.collider.setShape(desc.shape);
+    }
+  }
+
   /** A detached wheel: the ray no longer reaches the ground, so that corner drags on the chassis. */
   loseWheel(i: number) {
     this.lostWheels.add(i);
@@ -263,6 +312,14 @@ export class Vehicle {
 
   dispose() { this.world.removeVehicleController(this.controller); this.world.removeRigidBody(this.body); }
 }
+
+/** The local dent plus the wider frame crush, without the panels' crumple noise. */
+export const crushFields = (scale = 1) => [D.deform, D.crush].map((f) => ({ baseRadius: f.baseRadius * scale, depthPerMagnitude: f.depthPerMagnitude * scale, noise: 0 }));
+
+/** A bent wheel points away from the car's centreline at the front (+x is left, so left wheels turn left), so the car pulls to that side. */
+export const wheelToe = (position: Vec3, bend: number) => Math.sign(position[0]) * bend * D.bentWheel.toeRad;
+
+const boxCorners = (half: Vec3, offset: Vec3) => [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].flatMap((z) => [offset[0] + x * half[0], offset[1] + y * half[1], offset[2] + z * half[2]])));
 
 function colliderHalfExtents(def: CarDef): [number, number, number] {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];

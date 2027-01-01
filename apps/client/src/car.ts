@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { damageConfig as D, groundConfig, physicsConfig, type CarDef, type ImpactEvent, type Surface, type Vec3 } from '@smashhole/shared';
 import { bodyWrecked, damagePart, deform, enginePower, engineVisual, type DamageEvent, type PartState } from '@smashhole/damage';
-import { Vehicle } from './sim/vehicle.ts';
+import { Vehicle, crushFields, wheelToe } from './sim/vehicle.ts';
 import { scaleCarDef } from './sim/scale.ts';
 import { surfaceAt, type Grid } from './sim/ground.ts';
 import type { Rapier } from './sim/world.ts';
@@ -125,6 +125,7 @@ export class Car {
 
   /** Record the physics pose after a fixed step (for render interpolation). */
   snapshot() {
+    this.vehicle.flushCrush();
     this.prev.p.copy(this.curr.p); this.prev.q.copy(this.curr.q);
     this.curr.p.copy(this.vehicle.body.translation()); this.curr.q.copy(this.vehicle.body.rotation());
   }
@@ -184,14 +185,20 @@ export class Car {
   applyImpact(ev: ImpactEvent) {
     if (this.wrecked) return;
     const r = D.deform.baseRadius * Math.sqrt(ev.magnitude);
+    const frame = crushFields()[1]!, reach = Math.max(r, frame.baseRadius * Math.sqrt(ev.magnitude));
     for (const [id, pv] of this.view.parts) {
-      if (this.states.get(id)!.gone || this.bounds.get(id)!.distanceToPoint(v3(ev.localPoint)) >= r) continue;
+      if (this.states.get(id)!.gone || this.bounds.get(id)!.distanceToPoint(v3(ev.localPoint)) >= reach) continue;
       const pos = pv.mesh.geometry.attributes.position!;
-      if (deform({ positions: pos.array as Float32Array, rest: pv.rest, maxCrush: pv.def.maxCrush }, ev.localPoint, ev.localDir, ev.magnitude, ev.seed, D.deform)) {
+      const mesh = { positions: pos.array as Float32Array, rest: pv.rest, maxCrush: pv.def.maxCrush };
+      // The dent itself, then the frame behind it giving way over a wider area.
+      if (deform(mesh, ev.localPoint, ev.localDir, ev.magnitude, ev.seed, D.deform) + deform(mesh, ev.localPoint, ev.localDir, ev.magnitude, 0, frame)) {
         pos.needsUpdate = true;
         pv.mesh.geometry.computeVertexNormals(); // per part, so only the affected region
       }
     }
+
+    const s = this.scale, [lx, ly, lz] = ev.localPoint;
+    this.vehicle.crush([lx * s, ly * s, lz * s], ev.localDir, ev.magnitude, s);
 
     const base = (Math.max(0, ev.impulse - D.minImpulse) * D.damagePerImpulse) / this.def.toughness; // higher toughness = less damage
     const spread = r * D.spreadRadiusFactor;
@@ -312,19 +319,18 @@ export class Car {
     root.updateMatrixWorld();
     const v = this.vehicle, c = v.controller;
 
-    let bias = 0;
     this.def.wheels.forEach((w, i) => {
       const { pivot, camber, spin } = this.view.wheels[i]!;
       const st = this.states.get(w.part)!;
       const bent = 1 - st.health / st.maxHealth;
       const rp = this.remotePose;
-      pivot.position.set(w.position[0], w.position[1] - (rp ? (rp.suspension[i] ?? 0) : (c.wheelSuspensionLength(i) ?? 0)) / this.scale, w.position[2]);
-      pivot.rotation.y = rp ? (w.steer ? rp.steer : 0) : c.wheelSteering(i) ?? 0;
+      const hub = v.hubs[i]!;
+      v.bend[i] = bent;
+      pivot.position.set(hub[0] / this.scale, w.position[1] - (rp ? (rp.suspension[i] ?? 0) : (c.wheelSuspensionLength(i) ?? 0)) / this.scale, hub[2] / this.scale);
+      pivot.rotation.y = rp ? (w.steer ? rp.steer : 0) + wheelToe(w.position, bent) : c.wheelSteering(i) ?? 0;
       camber.rotation.z = Math.sign(w.position[0]) * bent * 0.35;
       spin.rotation.x = rp ? rp.wheelSpin[i] ?? 0 : c.wheelRotation(i) ?? 0;
-      if (w.steer && !st.gone) bias += Math.sign(w.position[0]) * bent * D.wheelPullRad;
     });
-    v.steerBias = bias;
 
     // Hinged parts flap more the more damaged they are.
     for (const pv of this.view.parts.values()) {
