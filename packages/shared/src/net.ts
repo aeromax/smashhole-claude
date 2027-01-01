@@ -30,8 +30,9 @@ export const ImpactEventSchema = z.object({
   carId: z.string().max(32),
   life: z.number().int().min(0),
   partId: z.string().max(32),
-  localPoint: vec3,
-  localDir: vec3,
+  // These drive every client's collision shapes: a huge value would overflow to NaN and crash their physics.
+  localPoint: vec3.refine((v) => Math.hypot(...v) <= 20, 'further out than any car reaches'),
+  localDir: vec3.refine((v) => Math.hypot(...v) <= 1.01, 'not a unit vector'),
   magnitude: z.number().min(0).max(100),
   impulse: z.number().min(0).max(1e7),
   seed: z.number().int(),

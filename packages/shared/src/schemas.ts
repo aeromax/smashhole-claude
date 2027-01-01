@@ -97,7 +97,10 @@ export const DamageConfigSchema = z.object({
   spreadRadiusFactor: positive,
   engine: z.object({ powerLossBelow: positive, smokeBelow: positive, blackSmokeBelow: positive, fireBelow: positive, fuseSeconds: positive }),
   wreckBodyAverage: z.number().min(0).max(1),
-  wheelPullRad: z.number().min(0),
+  /** The frame giving way under a dent: a wider, shallower push on the panels, collision shape and wheel hubs (deepest move, metres). */
+  crush: z.object({ baseRadius: positive, depthPerMagnitude: z.number().min(0), maxCollider: z.number().min(0), maxHub: z.number().min(0) }),
+  /** A wheel at no health (just before it falls off), scaled by its damage: toe angle, share of grip lost, constant braking, share of suspension length lost. */
+  bentWheel: z.object({ toeRad: z.number().min(0), gripLoss: z.number().min(0).max(1), dragBrake: z.number().min(0), sag: z.number().min(0).max(0.9) }),
   slowmo: z.object({ impulse: positive, seconds: positive, timeScale: positive }),
   scrape: z.object({ minImpulse: positive, minSpeed: positive }),
   respawnSeconds: positive,
